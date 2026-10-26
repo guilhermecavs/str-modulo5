@@ -1,0 +1,17 @@
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"
+        integrity="sha384-WmdflGW9aGfoBdHc4rRyWzYuAjEmDwMdGdiPNacbwfGKxBW/SO6guzuQ76qjnSlr" crossorigin="anonymous"></script>
+<script>
+  // pandoc gera <pre class="mermaid"><code>...</code></pre>; o mermaid quer <div class="mermaid">texto</div>
+  document.querySelectorAll("pre.mermaid").forEach(function (pre) {
+    var d = document.createElement("div");
+    d.className = "mermaid";
+    d.textContent = pre.textContent;
+    pre.replaceWith(d);
+  });
+  mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "strict",
+                       fontFamily: "Helvetica, Arial, sans-serif",
+                       // tamanho natural (não esticar diagramas pequenos); o CSS limita os grandes à largura da página
+                       flowchart: { htmlLabels: true, useMaxWidth: false }, state: { useMaxWidth: false },
+                       sequence: { useMaxWidth: false }, gantt: { useMaxWidth: false }, xyChart: { useMaxWidth: false } });
+  mermaid.run({ querySelector: ".mermaid" });
+</script>

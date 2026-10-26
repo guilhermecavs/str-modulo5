@@ -1,9 +1,3 @@
----
-titulo: "MÓDULO 5: CEP DE CAUSAS RAÍZES E GERADOR DE EVENTOS GEOGRÁFICOS PARA A CIDADE DE UBERLÂNDIA"
-documento: TR-05
-versao: "1.0"
----
-
 # MÓDULO 5: CEP DE CAUSAS RAÍZES E GERADOR DE EVENTOS GEOGRÁFICOS
 
 **Documento TR-05 · Versão 1.0 · Projeto da disciplina Sistemas em Tempo Real (STR)**
@@ -573,9 +567,10 @@ a cada tick, para cada código c que mudou:
 | `test_cep_topologia.py` (T-topologia) | escalada transformador → alimentador → subestação com `alarmesFilhos`; R2 do R3; confirmação evita trafos intermediários; trafo sozinho confirmado após 1 período |
 | `test_bdgd.py` (T-bdgd) | `.gdb` com esquema V11 (SIRGAS 2000): modo UC (poste), UC sem poste vai para o trafo, outro município e UC desligada filtrados; modo transformador usa a contagem de UCs; amostragem por transformador inteiro |
 | `test_integracao.py` | **3 processos pela rede** (TCP e UDP): cenário com transformador, 5 isoladas e quadra com subtensão → exatamente 2 alarmes R1, R2 apontando para o alarme certo, R3 = transformador correto, 0 perdas |
+| `test_mock3.py` | união de `casasAfetadas` pelo `idAlarme` e fim de alarme como o Módulo 3 deve fazer; mapa HTML não executa conteúdo vindo da rede (`idAlarme` malicioso é escapado) |
 | `test_robustez.py` | 5a morto com SIGKILL e religado; lixo na porta 5500; mock do 3 fora durante um evento → alarme entregue do buffer quando ele volta; gerador sobrevive; `idAlarme` não colide entre execuções |
 
-Resultado: **65 testes, todos passando** (`uv run pytest`, ~50 s).
+Resultado: **67 testes, todos passando** (`uv run pytest`, ~50 s).
 
 ### 3.6.2 – Teste de robustez (resumo)
 
@@ -638,8 +633,9 @@ Tudo o que está neste documento pode ser reproduzido a partir do repositório:
 | Teste de carga | `uv run python scripts/teste_carga.py` |
 | Base real (BDGD) | `uv sync --extra bdgd` e `uv run str5-bdgd <Cemig-D_…gdb.zip>` |
 | Em contêineres | `docker compose up --build` |
+| Este PDF | `scripts/gerar_pdf.sh` |
 
-As figuras deste documento estão em Mermaid e podem ser renderizadas pelo GitHub, pelo VS Code ou pelo `mermaid-cli`. A conversão para PDF pode ser feita com `pandoc` + `mermaid-filter`.
+As figuras deste documento estão em Mermaid e são renderizadas pelo GitHub e pelo VS Code. O PDF é gerado com `scripts/gerar_pdf.sh` (pandoc + Chrome headless, que renderiza os diagramas e as fórmulas).
 
 # Referências
 

@@ -7,3 +7,5 @@ resultados/
 logs/
 *.egg-info/
 .DS_Store
+docs/*.html
+!docs/mermaid_pdf.html
