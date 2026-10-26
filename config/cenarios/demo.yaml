@@ -1,0 +1,19 @@
+nome: demo
+descricao: >
+  Roteiro da demonstração (usar com --config config/demo.yaml, fator 10).
+  Tempos em segundos de planta; entre parênteses o tempo de relógio com fator 10.
+passos:
+  - {t: 100, acao: criar, id: trafo,     codigo: 1, alvo: {transformador: "#12"},
+     comentario: "(10 s) cai um transformador: 1 alarme R1 na quadra + R3 aponta o TRANSFORMADOR"}
+  - {t: 200, acao: criar, id: alim,      codigo: 1, alvo: {alimentador: "#2"},
+     comentario: "(20 s) cai um alimentador inteiro: dezenas de quadras alarmam e o R3 aponta o ALIMENTADOR"}
+  - {t: 250, acao: criar, id: isoladas,  codigo: 1, alvo: {isoladas: 5},
+     comentario: "(25 s) 5 casas espalhadas caem: NÃO pode gerar alarme"}
+  - {t: 300, acao: criar, id: subtensao, codigo: 2, alvo: {quadra: "#77"}, pct: 60,
+     comentario: "(30 s) subtensão em 60% de uma quadra: passa do limiar de 30% -> alarme"}
+  - {t: 350, acao: criar, id: sobre,     codigo: 3, alvo: {quadra: "#90"}, pct: 20,
+     comentario: "(35 s) sobretensão em 20% de uma quadra: abaixo do limiar -> sem alarme"}
+  - {t: 600, acao: apagar, id: trafo,    comentario: "(60 s) restabelece o transformador -> R2"}
+  - {t: 800, acao: apagar, id: alim,     comentario: "(80 s) restabelece o alimentador -> R2 em cada quadra e no R3"}
+  - {t: 900, acao: apagar, id: todos}
+  - {t: 1000, acao: fim}

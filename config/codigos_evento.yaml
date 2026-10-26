@@ -1,0 +1,9 @@
+# Tabela de codigoEvento - Contrato de Pacotes v1.1 (proposta a confirmar pelo grupo).
+# Usada no 103/1 e no 103/2. Código desconhecido vira evento genérico + log (não derruba ninguém).
+codigos:
+  0: {nome: NORMAL,        descricao: "normal / restabelecido (103/1 da casa que voltou; 103/2 de fim R2)", v11: true}
+  1: {nome: FALTA_ENERGIA, descricao: "falta de energia"}
+  2: {nome: SUBTENSAO,     descricao: "subtensão"}
+  3: {nome: SOBRETENSAO,   descricao: "sobretensão"}
+  4: {nome: OSCILACAO,     descricao: "oscilação"}
+  # 5: sem uso (era "retorno" na v1.0)

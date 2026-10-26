@@ -1,0 +1,26 @@
+# Sobe o módulo 5 completo em 3 contêineres (rede própria, pacotes trafegam de verdade entre eles):
+#   docker compose up --build
+# Mapa dos alarmes: resultados/mapa_alarmes.html (atualiza a cada 2 s).
+# Para usar a CLI interativa do 5b em vez do cenário:  docker compose run --rm gerador str5-gerador --config config/demo.yaml
+x-comum: &comum
+  build: .
+  image: str-modulo5
+  volumes: ["./resultados:/app/resultados", "./dados:/app/dados"]
+  environment:
+    STR5__enderecos__cep__host: cep
+    STR5__enderecos__supervisorio__host: mock3
+
+services:
+  mock3:
+    <<: *comum
+    command: ["str5-mock3", "--config", "config/demo.yaml"]
+    ports: ["5300:5300"]
+  cep:
+    <<: *comum
+    command: ["str5-cep", "--config", "config/demo.yaml"]
+    ports: ["5500:5500"]
+    depends_on: [mock3]
+  gerador:
+    <<: *comum
+    command: ["str5-gerador", "--config", "config/demo.yaml", "--cenario", "config/cenarios/demo.yaml", "--sem-cli"]
+    depends_on: [cep]

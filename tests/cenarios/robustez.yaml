@@ -1,0 +1,6 @@
+nome: robustez
+descricao: falta longa na Q-5; falta nova na Q-7 enquanto o mock do módulo 3 está fora
+passos:
+  - {t: 0,   acao: criar, id: q5, codigo: 1, alvo: {quadra: "Q-5"}}
+  - {t: 150, acao: criar, id: q7, codigo: 3, alvo: {quadra: "Q-7"}}
+  - {t: 450, acao: fim}

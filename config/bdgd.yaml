@@ -1,0 +1,7 @@
+# Usa a base real preparada da BDGD (rode antes: uv run str5-bdgd <arquivo .gdb.zip>).
+gerador:
+  base:
+    modo: arquivo
+    arquivo: dados/base_uberlandia.csv
+cep:
+  arquivo_base: dados/base_uberlandia.csv

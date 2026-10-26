@@ -1,0 +1,89 @@
+# Configuração padrão do Módulo 5 (5a CEP + 5b gerador + mock do módulo 3).
+# Qualquer chave pode ser sobrescrita por:
+#   - outro YAML:            --config config/demo.yaml   (mesclado por cima deste)
+#   - linha de comando:      --set cep.r1.p_min=0.5
+#   - variável de ambiente:  STR5__enderecos__cep__host=192.168.0.10
+# Nada de número mágico no código: todo parâmetro de comportamento está aqui.
+
+contrato:
+  versao: 1                # versão do Contrato de Pacotes (continua 1 em toda a v1.x)
+  idOrigem: 1              # idOrigem dos meus módulos
+  arquivo_codigos: config/codigos_evento.yaml
+  # Extensões propostas para a v1.1. Desligando todas, o sistema fica 100% v1.0.
+  extensoes_v11:
+    codigo_normal: true    # 5b envia codigoEvento 0 (casa normal/restabelecida); 5a usa como restabelecimento explícito
+    topologia: true        # 5b inclui idTransformador / idAlimentador no 103/1
+    alarme_cresce: true    # 5a reenvia o mesmo idAlarme quando mais casas entram
+    fim_alarme: true       # 5a emite 103/2 R2_RESTABELECIMENTO com idAlarmeOrigem
+
+transporte:
+  tipo: tcp                # tcp (padrão do contrato) | udp (alternativa broadcast do contrato)
+  heartbeat_ms: 1000       # 1/1 a cada 1 s
+  timeout_emissor_ms: 3000 # 3 s sem pacote = emissor perdido
+  reconexao_ms: 500        # cliente tenta reconectar a cada 500 ms
+  tamanho_max_linha: 1048576  # proteção: linha NDJSON maior que isso é descartada
+  buffer_saida_max: 200000 # pacotes pendentes por cliente enquanto o receptor está fora
+  udp:
+    destino_broadcast: 255.255.255.255
+    tamanho_max_bytes: 1400  # 103/2 maior que isso é dividido (mesmo idAlarme)
+
+enderecos:
+  cep:          {host: 127.0.0.1, porta: 5500}   # 5a escuta aqui; 5b conecta aqui
+  supervisorio: {host: 127.0.0.1, porta: 5300}   # módulo 3 (ou o mock) escuta aqui; 5a conecta aqui
+
+tempo:
+  periodo_telemetria_ms: 60000   # cada casa envia 1 telemetria por minuto
+  fator_aceleracao: 1.0          # >1 acelera a demonstração (período e janela divididos por ele)
+
+log:
+  nivel: INFO
+  formato: json                  # json | texto
+  arquivo: null                  # ex.: logs/cep.ndjson
+
+gerador:                         # módulo 5b
+  modulo: "5b"
+  base:
+    modo: sintetico              # sintetico | arquivo (CSV gerado por str5-bdgd ou str5-gerador --exportar-base)
+    arquivo: null                # ex.: dados/base_uberlandia.csv
+  sintetico:
+    num_casas: 1000              # 1k desenvolvimento, 300k teste de carga
+    semente: 42
+    centro_lat: -18.919463       # centro usado no mockup 5b do professor (prática 3)
+    centro_lon: -48.259267
+    lado_quadra_m: 100.0
+    casas_por_quadra: 30
+    casas_por_transformador: 15  # 2 transformadores por quadra
+    quadras_por_alimentador: 40
+    alimentadores_por_subestacao: 6
+  passo_ms: 10                   # granularidade do escalonador (envios espalhados ao longo do minuto)
+  envio_imediato_na_mudanca: false  # true: casa manda o 103/1 assim que muda de estado (além do periódico)
+
+cep:                             # módulo 5a
+  modulo: "5a"
+  area: quadra                   # quadra | idTransformador | idAlimentador (estes 2 exigem extensão topologia)
+  janela_ms: 120000              # janela deslizante: 2 períodos de telemetria (tolera 1 pacote perdido)
+  r1:
+    modo: proporcional           # proporcional | absoluto
+    n_min: 5                     # absoluto: N_afetadas >= n_min. No proporcional é o piso mínimo de casas
+    p_min: 0.30                  # proporcional: N_afetadas / N_casas_area >= p_min
+  r2:
+    p_restabelecimento: 0.90     # fração das casas do alarme que precisa voltar ao normal para encerrar
+  r3:
+    ativo: true                  # extra: causa raiz por topologia (precisa da base com hierarquia)
+    p_min_filhos: 0.6            # fração dos filhos caídos para apontar o pai como causa (maioria clara)
+    confirmacao_ms: 60000        # causa raiz precisa ficar estável 1 período de telemetria antes de ser emitida
+                                 # (todas as casas do equipamento já reportaram; evita "trafo, trafo, ..., alimentador")
+  atualizacao_min_ms: 1000       # alarme que cresce: no máximo 1 reenvio por segundo por alarme
+  tick_ms: 100                   # período da varredura de expiração / reenvios agregados
+  fila_max: 200000               # fila rede -> motor (cheia = descarte contabilizado, nunca bloqueia o socket)
+  populacao: auto                # auto | arquivo | aprendida (de onde vem N_casas_area do modo proporcional)
+  arquivo_base: null             # CSV de casas (mesmo formato do 5b); se null usa a base sintética com a mesma semente
+  metricas:
+    intervalo_ms: 5000
+    arquivo_csv: null            # ex.: resultados/metricas_cep.csv
+    amostras_latencia: 20000     # reservatório para percentis
+
+mock3:
+  modulo: "3"
+  mapa_html: resultados/mapa_alarmes.html   # mapa Leaflet atualizado a cada alarme (null desliga)
+  log_alarmes: resultados/alarmes_recebidos.ndjson

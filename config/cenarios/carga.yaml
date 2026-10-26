@@ -1,0 +1,13 @@
+nome: carga
+descricao: >
+  Cenário usado no teste de carga. Enquanto a cidade inteira manda telemetria, derruba um
+  alimentador inteiro (dezenas de quadras), transformadores isolados e casas espalhadas;
+  depois restabelece. Tempos em segundos de planta (divididos por tempo.fator_aceleracao).
+passos:
+  - {t: 30,  acao: criar, id: alim1,    codigo: 1, alvo: {alimentador: "#1"}, comentario: "queda de alimentador inteiro"}
+  - {t: 40,  acao: criar, id: isoladas, codigo: 1, alvo: {isoladas: 20},       comentario: "20 casas espalhadas: não pode alarmar"}
+  - {t: 50,  acao: criar, id: trafoA,   codigo: 2, alvo: {transformador: "#5000"}}
+  - {t: 50,  acao: criar, id: trafoB,   codigo: 3, alvo: {transformador: "#9000"}}
+  - {t: 110, acao: apagar, id: alim1,   comentario: "restabelece o alimentador -> R2 em todas as quadras"}
+  - {t: 110, acao: apagar, id: isoladas}
+  - {t: 240, acao: fim}

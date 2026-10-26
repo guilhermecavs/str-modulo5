@@ -1,0 +1,8 @@
+# Demonstração em sala: tempo acelerado 10x (telemetria a cada 6 s, janela de 12 s) e 30 mil casas.
+tempo:
+  fator_aceleracao: 10
+gerador:
+  sintetico:
+    num_casas: 30000
+log:
+  formato: texto

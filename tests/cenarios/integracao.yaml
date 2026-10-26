@@ -1,0 +1,9 @@
+nome: integracao
+descricao: cenário curto usado pelo teste de integração (rodar com fator de aceleração alto)
+passos:
+  - {t: 0,   acao: criar, id: trafo3,   codigo: 1, alvo: {transformador: "#3"}}
+  - {t: 0,   acao: criar, id: isoladas, codigo: 1, alvo: {isoladas: 5}}
+  - {t: 60,  acao: criar, id: quadra10, codigo: 2, alvo: {quadra: "Q-10"}}
+  - {t: 150, acao: apagar, id: trafo3}
+  - {t: 150, acao: apagar, id: isoladas}
+  - {t: 300, acao: fim}

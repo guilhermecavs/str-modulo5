@@ -1,0 +1,13 @@
+# Compatibilidade estrita com o Contrato de Pacotes v1.0: todas as extensões v1.1 desligadas.
+#  - 5b só envia 103/1 com codigoEvento != 0 e sem idTransformador/idAlimentador;
+#  - 5a emite um único 103/2 por alarme (sem reenvio) e não emite fim de alarme;
+#  - o restabelecimento é detectado só pela expiração da janela (a casa para de reportar).
+#  - R3 continua possível se o 5a tiver a base (ele não depende dos campos v1.1 no pacote).
+contrato:
+  extensoes_v11:
+    codigo_normal: false
+    topologia: false
+    alarme_cresce: false
+    fim_alarme: false
+cep:
+  populacao: arquivo   # sem telemetria das casas normais não dá para aprender a população
