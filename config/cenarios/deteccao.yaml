@@ -1,0 +1,12 @@
+nome: deteccao
+descricao: >
+  Usado por scripts/experimentos.py. Derruba 5 quadras inteiras ao mesmo tempo e depois as
+  restabelece, para medir o tempo de detecção e de restabelecimento (em segundos de planta).
+passos:
+  - {t: 60,  acao: criar, id: qA, codigo: 1, alvo: {quadra: "#101"}}
+  - {t: 60,  acao: criar, id: qB, codigo: 1, alvo: {quadra: "#202"}}
+  - {t: 60,  acao: criar, id: qC, codigo: 1, alvo: {quadra: "#303"}}
+  - {t: 60,  acao: criar, id: qD, codigo: 1, alvo: {quadra: "#404"}}
+  - {t: 60,  acao: criar, id: qE, codigo: 1, alvo: {quadra: "#505"}}
+  - {t: 300, acao: apagar, id: todos}
+  - {t: 480, acao: fim}

@@ -50,6 +50,8 @@ info <nivel> <id>     detalhes de uma área
 codigos               tabela de codigoEvento
 status                taxa de envio, conexão com o 5a, pendentes
 cenario <arquivo>     roda um cenário YAML em segundo plano
+rede [perda atraso jitter]  simula a rede de medição (ex.: rede 10 200 50 = 10% perda, 200±50 ms)
+suspiro on|off        "último suspiro": a casa avisa na hora em que muda de estado
 sair                  encerra o gerador""")
 
     def do_criar(self, arg: str):
@@ -147,6 +149,24 @@ sair                  encerra o gerador""")
             print("  cenário iniciado em segundo plano (acompanhe com 'listar')")
         except (OSError, ValueError, KeyError) as e:
             self._erro(e)
+
+    def do_rede(self, arg: str):
+        """rede [perda_pct atraso_ms jitter_ms]"""
+        try:
+            a = [float(x) for x in arg.split()]
+            if a:
+                self.app.rede.configurar(*(a + [0, 0, 0])[:3])
+            e = self.app.rede.estado()
+            print(f"  rede de medição: perda {e['perdaPct']:g}%, atraso {e['atrasoMs']:g} ms ± {e['jitterMs']:g} ms; "
+                  f"{e['descartados']} pacotes perdidos até agora")
+        except (ValueError, TypeError) as e:
+            self._erro(e)
+
+    def do_suspiro(self, arg: str):
+        """suspiro on|off"""
+        if arg.strip() in ("on", "off"):
+            self.motor.envio_imediato = arg.strip() == "on"
+        print(f"  último suspiro: {'ligado' if self.motor.envio_imediato else 'desligado'}")
 
     def do_sair(self, _=""):
         """sair"""

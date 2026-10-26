@@ -1,4 +1,4 @@
-# Roteiro de demonstração — Módulo 5 (≈ 15 min)
+# Roteiro de demonstração — Módulo 5 (≈ 15–17 min)
 
 **Preparação, antes da aula:**
 - `uv sync --extra dev`
@@ -18,8 +18,9 @@ Opcional: `uv run python scripts/teste_carga.py --niveis 1` rodado antes, com a 
 | 9:30–10:30 | **Limiar proporcional** | Escolher uma **Quadra**, "Subtensão" e **60%** das casas: gera alarme. Outra quadra, "Sobretensão" e **20%**: não gera (20% < 30%). |
 | 10:30–11:30 | **R2** | Em "Acontecendo agora", clicar **Restabelecer** no transformador. Ver o `FIM … encerra 5a-…`, com duração, e o círculo ficando cinza no mapa do módulo 3. |
 | 11:30–13:00 | **Robustez** | Ctrl+C no T1 (módulo 3 cai) e criar um evento novo pela página. O T2 mostra `conexao_perdida` e `saida_pendentes > 0`. Religar o T1: o alarme chega do buffer. Depois, Ctrl+C no T2 (5a cai): o rodapé da página mostra "sem conexão", o gerador continua e reconecta sozinho quando o 5a volta. Opcional: `echo lixo \| nc localhost 5500` gera `pacote_invalido_descartado` e nada cai. |
-| 13:00–14:30 | **Tempo real e carga** | Tabela da seção 3.6.3: 300 mil casas sem perda até 10x a carga; latência do alarme p99 de poucos ms (requisito ≤ 50 ms); CPU ~13% de um núcleo; mesmos alarmes em todos os níveis (determinismo). |
-| 14:30–15:00 | **BDGD e fechamento** | `str5-bdgd`: UCs reais da Cemig-D posicionadas no poste (`UCBT_tab.PN_CON → PONNOT`). O sistema não muda: só a base. Testes automatizados verdes e README reproduzível. |
+| 12:00–13:00 | **Rede ruim e último suspiro** | Na seção "Condições da rede", subir a perda para 20%: no painel "No CEP agora", os pacotes recebidos caem e os perdidos sobem, mas um transformador derrubado continua alarmando. Depois zerar a perda, ligar **Último suspiro** e derrubar outro transformador: o alarme sai em segundos, em vez de esperar as casas reportarem no minuto. Mostrar a tabela da seção 3.8. |
+| 13:00–14:30 | **Tempo real e carga** | Tabela da seção 3.6.3: 300 mil casas sem perda até 10x a carga; latência do alarme p99 de poucos ms (requisito ≤ 50 ms). Seção 3.7: as tarefas como em aula (T, D, C, jitter, utilização) e o limite de resposta de cada uma abaixo do prazo. |
+| 14:30–15:30 | **Uberlândia real (BDGD) e fechamento** | Reiniciar com `--config config/bdgd.yaml`: 362.549 casas reais da Cemig. Clicar no Jardim Karaíba, escolher o alimentador real **ULAS634** e derrubar: as casas aparecem nas ruas reais e o R3 aponta `ALIMENTADOR ULAS634`. O sistema não muda, só a base. Testes automatizados verdes e README reproduzível. |
 
 **Plano B (sem interação):** o botão **Rodar roteiro** da página (com "demo" escolhido), ou `scripts/demo.sh --cenario`, roda o roteiro `config/cenarios/demo.yaml` sozinho, com os mesmos passos acima em ~100 s. Também dá para usar `docker compose up --build`.
 

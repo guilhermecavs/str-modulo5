@@ -20,6 +20,7 @@ from str5.config import periodo_efetivo_ms
 from str5.contrato import pacotes as pk
 from str5.contrato.codigos import NORMAL, TabelaCodigos
 from str5.log import evento, obter
+from str5.tempo_real import Definicao, registro
 
 
 @dataclass
@@ -163,7 +164,12 @@ class MotorGerador:
         t0 = time.monotonic()
         feitos = 0
         proximo = t0
+        monitorar = bool(self.cfg.caminho("tempo_real.monitorar", False))
+        tarefa = registro().tarefa(Definicao(
+            "escalonador_5b", "periodica", self.passo_s * 1000, self.passo_s * 1000,
+            "acorda a cada passo e envia os 103/1 devidos (telemetria espalhada no período)"))
         while not self._parar.is_set():
+            liberacao = proximo                 # instante em que esta ativação deveria começar
             agora = time.monotonic()
             devidos = int((agora - t0) / self.periodo_s * n)  # quantos envios já deveriam ter acontecido
             atraso = (devidos - feitos) / n * self.periodo_s
@@ -172,6 +178,8 @@ class MotorGerador:
             for j in range(feitos, devidos):
                 self._enviar_casa(self.ordem[j % n])
             feitos = devidos
+            if monitorar:
+                tarefa.registrar(liberacao, agora, time.monotonic())
             proximo += self.passo_s
             espera = proximo - time.monotonic()
             if espera > 0:

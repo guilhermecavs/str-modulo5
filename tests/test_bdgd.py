@@ -21,24 +21,40 @@ def gdb(tmp_path_factory):
     for t in range(20):
         lat, lon = -18.92 + rnd.uniform(-0.03, 0.03), -48.27 + rnd.uniform(-0.03, 0.03)
         ctmt = f"CTMT{t // 5}"
-        trafos.append({"COD_ID": f"TR{t}", "CTMT": ctmt, "SUB": "SUB1", "geometry": Point(lon, lat)})
+        trafos.append({"COD_ID": f"TR{t}", "CTMT": ctmt, "SUB": "SUB1", "MUN": MUN_UBERLANDIA, "geometry": Point(lon, lat)})
         for p in range(4):
             pid = f"P{t}_{p}"
-            postes.append({"COD_ID": pid, "geometry": Point(lon + p * 3e-4, lat)})
+            postes.append({"COD_ID": pid, "MUN": MUN_UBERLANDIA, "geometry": Point(lon + p * 3e-4, lat)})
             for u in range(3):
-                ucs.append({"COD_ID": f"UC{t}_{p}_{u}", "PN_CON": pid, "UNI_TR_MT": f"TR{t}", "CTMT": ctmt,
+                ucs.append({"PN_CON": pid, "UNI_TR_MT": f"TR{t}", "CTMT": ctmt,
                             "SUB": "SUB1", "MUN": MUN_UBERLANDIA, "SIT_ATIV": "AT"})
-    ucs.append({"COD_ID": "UCx", "PN_CON": "SEM", "UNI_TR_MT": "TR0", "CTMT": "CTMT0", "SUB": "SUB1",
+    ucs.append({"PN_CON": "SEM", "UNI_TR_MT": "TR0", "CTMT": "CTMT0", "SUB": "SUB1",
                 "MUN": MUN_UBERLANDIA, "SIT_ATIV": "AT"})          # sem poste: cai no trafo
-    ucs.append({"COD_ID": "UCy", "PN_CON": "P0_0", "UNI_TR_MT": "TR0", "CTMT": "CTMT0", "SUB": "SUB1",
+    ucs.append({"PN_CON": "P0_0", "UNI_TR_MT": "TR0", "CTMT": "CTMT0", "SUB": "SUB1",
                 "MUN": "3106200", "SIT_ATIV": "AT"})                # outro município: fora
-    ucs.append({"COD_ID": "UCz", "PN_CON": "P0_0", "UNI_TR_MT": "TR0", "CTMT": "CTMT0", "SUB": "SUB1",
+    ucs.append({"PN_CON": "P0_0", "UNI_TR_MT": "TR0", "CTMT": "CTMT0", "SUB": "SUB1",
                 "MUN": MUN_UBERLANDIA, "SIT_ATIV": "DS"})           # desligada: fora
+    # poste e trafo de OUTRO município (devem ser ignorados pelo filtro MUN)
+    postes.append({"COD_ID": "PX", "MUN": "3106200", "geometry": Point(-43.9, -19.9)})
+    trafos.append({"COD_ID": "TRX", "CTMT": "CTMTX", "SUB": "SUBX", "MUN": "3106200", "geometry": Point(-43.9, -19.9)})
     crs = "EPSG:4674"
     pyogrio.write_dataframe(gpd.GeoDataFrame(trafos, crs=crs), d, layer="UNTRMT", driver="OpenFileGDB")
     pyogrio.write_dataframe(gpd.GeoDataFrame(postes, crs=crs), d, layer="PONNOT", driver="OpenFileGDB", append=True)
     pyogrio.write_dataframe(pd.DataFrame(ucs), d, layer="UCBT_tab", driver="OpenFileGDB", append=True)
     return d
+
+
+def test_zip_e_lido_sem_extrair(gdb, tmp_path):
+    import zipfile
+    from str5.bdgd.preparar import localizar_gdb
+    z = tmp_path / "Cemig-D_teste.gdb.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        for arq in gdb.rglob("*"):
+            f.write(arq, arq.relative_to(gdb.parent))
+    caminho = localizar_gdb(z)
+    assert caminho.startswith("/vsizip//") and caminho.endswith("Cemig-D_teste.gdb")
+    r = preparar(caminho, tmp_path / "b.csv", MUN_UBERLANDIA, "uc", 100.0, 12.0, 60.0, 20, None, 42)
+    assert r["casas"] == 241 and not (tmp_path / "Cemig-D_teste.gdb").exists()
 
 
 def test_modo_uc(gdb, tmp_path):

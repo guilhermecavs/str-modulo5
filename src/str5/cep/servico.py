@@ -10,6 +10,7 @@ A rede nunca bloqueia no processamento: se a fila encher, o pacote é descartado
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import logging
 import queue
@@ -26,6 +27,8 @@ from str5.cep.topologia import TopologiaCEP
 from str5.contrato import pacotes as pk
 from str5.contrato.codigos import TabelaCodigos
 from str5.rede import criar_envio, criar_recepcao
+from str5.tempo_real import Definicao, registro
+from str5 import tempo_real
 
 
 def id_execucao() -> str:
@@ -90,6 +93,14 @@ class ServicoCEP:
         porta = cfg.caminho("enderecos.cep.porta")
         self.rede = criar_recepcao(cfg, host, porta, self._ao_pacote, "cep.rede")
         self.alarmes_emitidos = 0
+        # painel ao vivo: pior latência e nº de 103/1 processados no segundo corrente
+        self._seg_lat_alarme = 0.0
+        self._seg_resp_proc = 0.0
+        self._serie: collections.deque = collections.deque(maxlen=int(cfg.caminho("cep.painel.pontos")))
+        self._painel = None
+        self._t_alarme = registro().tarefa(Definicao(
+            "cadeia_alarme", "esporadica", None, float(cfg.caminho("tempo_real.prazo_processar_ms")),
+            "103/1 que completou a regra -> 103/2 entregue ao socket (RT-02); medição de cadeia"))
         self._parar = threading.Event()
         self._threads: list[threading.Thread] = []
         self.csv = RegistroCSV(cfg.arquivo("cep.metricas.arquivo_csv"))
@@ -131,6 +142,14 @@ class ServicoCEP:
 
     # ------------------------------------------------------------ thread do motor (consumidor)
     def _laco_motor(self) -> None:
+        tr = self.cfg.caminho("tempo_real")
+        monitorar = bool(tr["monitorar"])
+        t_proc = registro().tarefa(Definicao(
+            "processar_103_1", "esporadica", 1000.0 / float(tr["taxa_projeto_pps"]), float(tr["prazo_processar_ms"]),
+            "da chegada no socket ao fim do processamento no motor (inclui espera na fila)"))
+        t_tick = registro().tarefa(Definicao(
+            "tick_cep", "periodica", self.tick_s * 1000, self.tick_s * 1000,
+            "expiração da janela, reenvios agregados e R3"))
         proximo_tick = time.monotonic() + self.tick_s
         while not self._parar.is_set():
             espera = max(0.0, proximo_tick - time.monotonic())
@@ -139,15 +158,26 @@ class ServicoCEP:
                 tam = self.fila.qsize()
                 if tam > self.fila_pico:
                     self.fila_pico = tam
+                inicio = time.perf_counter()
                 area = p.get(self.motor.atributo_area)
                 if area:
                     self.populacao.observar(area, p["idCasa"])
                 self.motor.processar(p, agora, t)
+                fim = time.perf_counter()
+                if fim - t > self._seg_resp_proc:
+                    self._seg_resp_proc = fim - t
+                if monitorar:
+                    t_proc.registrar(t, inicio, fim)
             except queue.Empty:
                 pass
             if time.monotonic() >= proximo_tick:
+                inicio = time.monotonic()
                 self.motor.tick(pk.agora_ms())
-                proximo_tick = time.monotonic() + self.tick_s
+                if monitorar:
+                    t_tick.registrar(proximo_tick, inicio, time.monotonic())
+                proximo_tick += self.tick_s                     # período fixo (não acumula deriva)
+                if proximo_tick < time.monotonic():
+                    proximo_tick = time.monotonic() + self.tick_s  # muito atrasado: recomeça a grade
 
     def _emitir(self, campos: dict, t_gatilho: float | None) -> None:
         p = self.carimbador.novo(pk.ALARME_CEP, **campos)
@@ -167,6 +197,10 @@ class ServicoCEP:
             t0 = self._gatilhos.pop(id(p), None)
         if t0 is not None:
             self.lat_total.registrar((t - t0) * 1000)
+            if t - t0 > self._seg_lat_alarme:
+                self._seg_lat_alarme = t - t0
+            if self.cfg.caminho("tempo_real.monitorar"):
+                self._t_alarme.registrar(t0, t0, t)
 
     # ------------------------------------------------------------ métricas
     def metricas(self) -> dict:
@@ -179,6 +213,7 @@ class ServicoCEP:
             "alarmes_emitidos": self.alarmes_emitidos, "lat_alarme_ms": self.lat_total.percentis(),
             "lat_motor_ms": self.lat_motor.percentis(), "rss_pico_mb": round(rss_mb(), 1),
             "motor": self.motor.resumo(), "saida": self.saida.resumo(),
+            "tempo_real": registro().resumo(time.monotonic() - self._t0),
         }
 
     def _laco_metricas(self) -> None:
@@ -202,11 +237,66 @@ class ServicoCEP:
                                "lat_p50_ms": lat.get("p50"), "lat_p99_ms": lat.get("p99"),
                                "lat_max_ms": lat.get("max"), "rss_pico_mb": m["rss_pico_mb"]})
 
+    def _laco_serie(self) -> None:
+        """1 ponto por segundo para o painel: pkt/s, fila, perdas, alarmes e piores latências do segundo."""
+        ant = (time.monotonic(), 0, 0, 0)
+        while not self._parar.wait(1.0):
+            r = self.rede.conta.resumo()
+            agora = time.monotonic()
+            dt = agora - ant[0]
+            lat_al, resp = self._seg_lat_alarme, self._seg_resp_proc
+            self._seg_lat_alarme = self._seg_resp_proc = 0.0
+            self._serie.append({
+                "ts": pk.agora_ms(), "pps": round((r["recebidos"] - ant[1]) / dt, 1), "fila": self.fila.qsize(),
+                "perdidosSeq": r["perdidos_seq"], "perdidosSeg": r["perdidos_seq"] - ant[2],
+                "alarmesSeg": self.alarmes_emitidos - ant[3], "latAlarmeMaxMs": round(lat_al * 1000, 3),
+                "respProcMaxMs": round(resp * 1000, 3), "alarmesAtivos": len(self.motor.alarmes_ativos()),
+                "casasAfetadas": len(self.motor.afetadas), "emissores": r["emissores_ativos"],
+                "saidaConectada": self.saida.conectado,
+            })
+            ant = (agora, r["recebidos"], r["perdidos_seq"], self.alarmes_emitidos)
+
+    def painel(self) -> dict:
+        return {"serie": list(self._serie), "prazoMs": float(self.cfg.caminho("tempo_real.prazo_processar_ms")),
+                "latAlarme": self.lat_total.percentis(), "descartadosFila": self.descartados_fila}
+
+    def _iniciar_painel(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        svc = self
+
+        class Painel(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.split("?")[0] != "/metricas":
+                    self.send_error(404)
+                    return
+                corpo = json.dumps(svc.painel()).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(corpo)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(corpo)
+
+        c = self.cfg.caminho("cep.painel")
+        try:
+            self._painel = ThreadingHTTPServer((c["host"], int(c["porta"])), Painel)
+        except OSError as e:  # porta ocupada não pode impedir o CEP de funcionar
+            log.evento(self.log, "painel_indisponivel", logging.WARNING, erro=str(e))
+            return
+        self._painel.daemon_threads = True
+        threading.Thread(target=self._painel.serve_forever, name="cep.painel", daemon=True).start()
+        log.evento(self.log, "painel_metricas", url=f"http://{c['host']}:{self._painel.server_address[1]}/metricas")
+
     # ------------------------------------------------------------ ciclo de vida
     def iniciar(self) -> "ServicoCEP":
         self.saida.iniciar()
         self.rede.iniciar()
-        for alvo, nome in ((self._laco_motor, "cep.motor"), (self._laco_metricas, "cep.metricas")):
+        self._iniciar_painel()
+        for alvo, nome in ((self._laco_motor, "cep.motor"), (self._laco_metricas, "cep.metricas"),
+                           (self._laco_serie, "cep.serie")):
             t = threading.Thread(target=alvo, name=nome, daemon=True)
             t.start()
             self._threads.append(t)
@@ -217,6 +307,9 @@ class ServicoCEP:
         return self
 
     def parar(self) -> None:
+        if self._painel:
+            self._painel.shutdown()
+            self._painel.server_close()
         self.rede.parar()
         self._parar.set()
         for t in self._threads:
@@ -233,6 +326,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     cfg = config.de_argumentos(args)
     log.configurar(cfg)
+    tempo_real.configurar(cfg)
     svc = ServicoCEP(cfg, args.host).iniciar()
     parar = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: parar.set())

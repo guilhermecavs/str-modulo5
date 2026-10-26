@@ -14,6 +14,7 @@ from str5.contrato import pacotes as pk
 from str5.contrato.codigos import TabelaCodigos
 from str5.gerador.motor import MotorGerador
 from str5.gerador.web import InterfaceWeb
+from str5.rede.simulacao import RedeSimulada
 
 
 class SaidaFalsa:
@@ -40,7 +41,8 @@ class AppFalsa:
         self.cidade = cid.carregar(self.cfg)
         self.saida = SaidaFalsa()
         self.carimbador = pk.Carimbador("5b")
-        self.motor = MotorGerador(self.cfg, self.cidade, self.saida, self.carimbador, self.codigos)
+        self.rede = RedeSimulada(self.saida, self.carimbador)
+        self.motor = MotorGerador(self.cfg, self.cidade, self.rede, self.carimbador, self.codigos)
         self.cenarios = []
 
     def rodar_cenario(self, arquivo):
@@ -86,6 +88,14 @@ def test_areas_e_quadra(web):
     assert [t["n"] for t in info["transformadores"]] == [15, 15] and len(info["alimentadores"]) == 1
     assert chamar(web, "GET", "/api/areas?nivel=bairro")[0] == 400
     assert chamar(web, "GET", "/api/quadra/Q-99999")[0] == 404
+
+
+def test_clique_escolhe_a_quadra_mais_proxima(web):
+    c = web.cidade.casas[web.cidade.areas("quadra")["Q-7"][3]]
+    st, r = chamar(web, "GET", f"/api/perto?lat={c.lat}&lon={c.lon}")
+    assert st == 200 and r["id"] == "Q-7" and r["distanciaM"] < 60
+    assert chamar(web, "GET", "/api/perto?lat=-10&lon=-40")[0] == 404        # longe de tudo
+    assert chamar(web, "GET", "/api/perto?lat=abc&lon=1")[0] == 400
 
 
 def test_criar_listar_afetadas_restabelecer(web):
@@ -168,3 +178,22 @@ def test_pagina_aberta_nao_atrapalha_a_telemetria():
     baldes = Counter(int((t - t0) / 0.1) for t in app.saida.instantes[:1000])
     assert all(70 <= baldes[k] <= 130 for k in range(9)), baldes   # continua uniforme, sem travar
     assert app.motor.atraso_max_s < 0.05
+
+
+def test_simulacao_de_rede_e_ultimo_suspiro_pela_pagina(web):
+    st, r = chamar(web, "POST", "/api/simulacao", {"perdaPct": 10, "atrasoMs": 200, "jitterMs": 50, "ultimoSuspiro": True})
+    assert st == 200 and r["rede"]["perdaPct"] == 10 and r["ultimoSuspiro"] is True
+    est = chamar(web, "GET", "/api/estado")[1]
+    assert est["rede"]["atrasoMs"] == 200 and est["ultimoSuspiro"] is True
+    assert chamar(web, "POST", "/api/simulacao", {"perdaPct": 150})[0] == 400
+    assert chamar(web, "POST", "/api/simulacao", {"atrasoMs": "muito"})[0] == 400
+    # último suspiro: criar o evento já envia o 103/1 das casas, sem esperar o período
+    antes = len(web.app.saida.ids)
+    chamar(web, "POST", "/api/simulacao", {"perdaPct": 0, "atrasoMs": 0, "jitterMs": 0})
+    chamar(web, "POST", "/api/eventos", {"codigo": 1, "alvo": {"transformador": "T-00001"}})
+    assert len(web.app.saida.ids) - antes == 15
+
+
+def test_painel_sem_5a_responde_sem_quebrar(web):
+    st, r = chamar(web, "GET", "/api/painel")
+    assert st == 200 and r["serie"] == [] and "erro" in r

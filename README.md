@@ -55,6 +55,11 @@ Na página `http://localhost:8050`:
 
 Os alarmes aparecem no terminal 1 e em `resultados/mapa_alarmes.html`. Deixe as duas páginas lado a lado: numa você provoca o evento, na outra vê o CEP detectando. A CLI `5b>` continua funcionando no terminal 3.
 
+Também na página:
+- **No CEP agora:** quadro sobre o mapa com os gráficos ao vivo do 5a (pacotes/s, pior tempo até o alarme com a linha do prazo de 50 ms, fila e pacotes perdidos).
+- **Condições da rede de medição:** perda, atraso e jitter dos pacotes entre os medidores e o concentrador, ajustáveis com o sistema rodando. Na CLI: `rede 20 0 0`.
+- **Último suspiro:** a casa avisa no instante em que a energia cai, em vez de esperar a telemetria do minuto. Na CLI: `suspiro on`.
+
 ### Só com a CLI
 
 ```bash
@@ -146,7 +151,9 @@ Parâmetros principais das regras (justificativa na seção 3.5.2 do relatório)
    uv run str5-bdgd ~/Downloads/Cemig-D_4950_2025-12-31_V11_*.gdb.zip           # gera dados/base_uberlandia.csv (+ .json com o resumo)
    ```
 
-3. Rode tudo com a base real: acrescente `--config config/bdgd.yaml` aos três comandos da seção 2.
+3. Rode tudo com a base real: acrescente `--config config/bdgd.yaml` aos três comandos da seção 2. Use o tempo normal (sem `config/demo.yaml`): são ~6.000 pacotes/s, o volume real da cidade.
+
+O zip **não é extraído** (ele ocupa ~16 GB descompactado): o GDAL lê o geodatabase direto de dentro dele. Com a BDGD Cemig-D de 31/12/2025, a preparação leva ~1 minuto e gera **362.549 casas, 11.486 transformadores, 73 alimentadores e 11 subestações** de Uberlândia.
 
 Como a base é montada (detalhes em `src/str5/bdgd/preparar.py`):
 - Cada UC de baixa tensão ativa de Uberlândia (`UCBT_tab`) vira uma casa na posição do **poste** de conexão (`PN_CON → PONNOT`), com espalhamento de ~12 m entre as UCs do mesmo poste.
@@ -167,20 +174,30 @@ uv run python scripts/teste_carga.py --niveis 1 --transporte udp
 
 Os resultados (JSON, CSV de métricas por segundo e tabela Markdown) ficam em `resultados/carga/`. Durante a execução, o 5a loga a cada 5 s uma linha `metricas` com pkt/s, fila, perdas por `seq`, descartes, latência p99/máxima dos alarmes, memória e alarmes ativos.
 
+### Experimentos do relatório
+
+```bash
+uv run python scripts/experimentos.py tempo_real   # análise de tempo real por tarefas (~9 min)
+uv run python scripts/experimentos.py deteccao     # rede ruim e último suspiro (~8 min)
+```
+
+As tabelas prontas ficam em `resultados/experimentos/*.md` e entram nas seções 3.7 e 3.8 do relatório. O PDF é gerado com `scripts/gerar_pdf.sh`.
+
 ## 6. Estrutura do repositório
 
 ```
 config/                 padrao.yaml (tudo configurável), perfis, tabela de codigoEvento, cenários
 src/str5/
   contrato/             cabeçalho comum, NDJSON, validação, seq (Contrato de Pacotes)
-  rede/                 TCP (servidor 1 thread/emissor, cliente com heartbeat/reconexão/buffer) e UDP
+  rede/                 TCP (servidor 1 thread/emissor, cliente com heartbeat/reconexão/buffer), UDP e simulador da rede de medição
+  tempo_real.py         monitor de tarefas: tempo de execução, resposta, jitter, perdas de prazo, limite de resposta
   cidade.py             modelo da planta: casas + hierarquia SE → alimentador → trafo (sintética ou CSV)
   gerador/              5b: motor + escalonador, CLI interativa, página web (web.py + web/index.html), cenários
   cep/                  5a: motor CEP (R1/R2), topologia (R3), serviço (threads/fila), métricas
   mock3/                mock do módulo 3 (terminal + mapa Leaflet)
   bdgd/                 preparação offline da BDGD
 tests/                  unitários, integração e robustez pela rede, BDGD com .gdb de teste
-scripts/                demo.sh, teste_carga.py
+scripts/                demo.sh, teste_carga.py, experimentos.py, gerar_pdf.sh
 docs/                   relatório técnico (modelo TR da disciplina) e roteiro da demonstração
 ```
 

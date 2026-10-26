@@ -9,11 +9,14 @@ Rotas (JSON):
   GET    /api/info              códigos, níveis, centro da cidade, cenários disponíveis
   GET    /api/areas?nivel=...   retângulo envolvente e nº de casas de cada área do nível
   GET    /api/quadra/<id>       transformadores, alimentadores e subestações dentro da quadra
+  GET    /api/perto?lat=&lon=   quadra mais próxima do clique (até 300 m)
   GET    /api/estado            eventos ativos + status do envio (pkt/s, conexão com o 5a, seq)
   GET    /api/afetadas          casas afetadas [lat, lon, código] (amostradas até gerador.web.max_pontos)
   POST   /api/eventos           {"codigo": 1, "alvo": {"transformador": "T-00012"}, "pct": 100}
   DELETE /api/eventos/<id>      apaga um evento ("todos" apaga todos)
   POST   /api/cenario           {"arquivo": "config/cenarios/demo.yaml"}
+  GET    /api/painel            métricas do 5a por segundo (busca em cep.painel; sem CORS no navegador)
+  POST   /api/simulacao         {"perdaPct": 10, "atrasoMs": 200, "jitterMs": 50, "ultimoSuspiro": true}
 """
 from __future__ import annotations
 
@@ -26,7 +29,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from str5.cidade import NIVEIS, nivel_canonico
+import math
+
+from str5.cidade import NIVEIS, distancia_m, nivel_canonico
 from str5.config import RAIZ
 from str5.contrato.codigos import NORMAL
 from str5.gerador import cenario as cen
@@ -84,14 +89,16 @@ class InterfaceWeb:
 
     # ------------------------------------------------------------ dados
     def info(self) -> dict:
-        lats = [c.lat for c in self.cidade.casas]
-        lons = [c.lon for c in self.cidade.casas]
+        # enquadra onde estão 90% das casas: o município inclui zona rural esparsa e o mapa abriria longe demais
+        lats = sorted(c.lat for c in self.cidade.casas)
+        lons = sorted(c.lon for c in self.cidade.casas)
+        k = len(lats) // 20
         pasta = RAIZ / "config" / "cenarios"
         return {
             "codigos": [{"numero": n, "nome": c.nome, "descricao": c.descricao}
                         for n, c in sorted(self.app.codigos.codigos.items()) if n != NORMAL],
             "niveis": list(NIVEIS),
-            "limites": [min(lats), min(lons), max(lats), max(lons)],
+            "limites": [lats[k], lons[k], lats[-1 - k], lons[-1 - k]],
             "base": self.cidade.resumo(),
             "cenarios": sorted(str(p.relative_to(RAIZ)) for p in pasta.glob("*.yaml")) if pasta.exists() else [],
         }
@@ -108,6 +115,24 @@ class InterfaceWeb:
                                   "b": [round(min(la), 6), round(min(lo), 6), round(max(la), 6), round(max(lo), 6)]})
                 self._areas[nivel] = lista
             return self._areas[nivel]
+
+    def perto(self, lat: float, lon: float, raio_m: float = 300.0) -> dict:
+        """Quadra cujo centro está mais perto do clique: robusto mesmo quando a "quadra" tem área ~0
+        (na BDGD as casas de uma célula podem estar todas no mesmo poste)."""
+        with self._trava_areas:
+            if "_centros" not in self._areas:
+                cen = []
+                for nome, idx in self.cidade.areas("quadra").items():
+                    cs = [self.cidade.casas[i] for i in idx]
+                    cen.append((sum(c.lat for c in cs) / len(cs), sum(c.lon for c in cs) / len(cs), nome))
+                self._areas["_centros"] = cen
+            centros = self._areas["_centros"]
+        kx = math.cos(math.radians(lat))
+        melhor = min(centros, key=lambda c: (c[0] - lat) ** 2 + ((c[1] - lon) * kx) ** 2)
+        d = distancia_m(lat, lon, melhor[0], melhor[1])
+        if d > raio_m:
+            raise ErroRequisicao(HTTPStatus.NOT_FOUND, "nenhuma casa por perto: clique numa área com casas")
+        return {"id": melhor[2], "distanciaM": round(d, 1)}
 
     def quadra(self, ident: str) -> dict:
         idx = self.cidade.areas("quadra").get(ident)
@@ -133,6 +158,7 @@ class InterfaceWeb:
         eventos = [{"id": e.id, "codigo": e.codigo, "nome": self.app.codigos.nome(e.codigo), "casas": len(e.casas),
                     "descricao": e.descricao} for e in self.motor.eventos_snapshot()]
         return {"eventos": eventos, "casasAfetadas": self.motor.casas_afetadas(), "conectado5a": s["conectado"],
+                "rede": self.app.rede.estado(), "ultimoSuspiro": self.motor.envio_imediato,
                 "enviados": s["enviados"], "pendentes": s["pendentes"], "pps": round(pps, 1),
                 "seq": self.app.carimbador.ultimo_seq, "atrasoMaxMs": self.motor.resumo()["atraso_max_ms"]}
 
@@ -173,6 +199,30 @@ class InterfaceWeb:
         except KeyError:
             raise ErroRequisicao(HTTPStatus.NOT_FOUND, f"evento {ident!r} não existe") from None
         return {"apagado": ev.id, "casas": len(ev.casas)}
+
+    def painel(self) -> dict:
+        import urllib.request
+        cfg = self.app.cfg
+        host = cfg.caminho("enderecos.cep.host")
+        url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{cfg.caminho('cep.painel.porta')}/metricas"
+        try:
+            with urllib.request.urlopen(url, timeout=0.5) as r:  # endereço vem da configuração, nunca do navegador
+                return json.loads(r.read())
+        except (OSError, ValueError):
+            return {"serie": [], "erro": "painel do 5a indisponível"}
+
+    def simulacao(self, corpo: dict) -> dict:
+        r = self.app.rede
+        try:
+            perda = float(corpo.get("perdaPct", r.perda_pct))
+            atraso = float(corpo.get("atrasoMs", r.atraso_ms))
+            jitter = float(corpo.get("jitterMs", r.jitter_ms))
+            r.configurar(perda, atraso, jitter)
+        except (TypeError, ValueError) as e:
+            raise ErroRequisicao(HTTPStatus.BAD_REQUEST, str(e)) from None
+        if "ultimoSuspiro" in corpo:
+            self.motor.envio_imediato = bool(corpo["ultimoSuspiro"])
+        return {"rede": r.estado(), "ultimoSuspiro": self.motor.envio_imediato}
 
     def cenario(self, corpo: dict) -> dict:
         arquivo = str(corpo.get("arquivo", ""))
@@ -227,6 +277,13 @@ class _Manipulador(BaseHTTPRequestHandler):
                     self._responder(HTTPStatus.OK, w.areas(nivel))
                 except ValueError as e:
                     raise ErroRequisicao(HTTPStatus.BAD_REQUEST, str(e)) from None
+            elif metodo == "GET" and partes == ["api", "perto"]:
+                q = parse_qs(url.query)
+                try:
+                    lat, lon = float(q["lat"][0]), float(q["lon"][0])
+                except (KeyError, ValueError):
+                    raise ErroRequisicao(HTTPStatus.BAD_REQUEST, "use ?lat=..&lon=..") from None
+                self._responder(HTTPStatus.OK, w.perto(lat, lon))
             elif metodo == "GET" and len(partes) == 3 and partes[:2] == ["api", "quadra"]:
                 self._responder(HTTPStatus.OK, w.quadra(partes[2]))
             elif metodo == "GET" and partes == ["api", "estado"]:
@@ -237,6 +294,10 @@ class _Manipulador(BaseHTTPRequestHandler):
                 self._responder(HTTPStatus.CREATED, w.criar(self._corpo()))
             elif metodo == "DELETE" and len(partes) == 3 and partes[:2] == ["api", "eventos"]:
                 self._responder(HTTPStatus.OK, w.apagar(partes[2]))
+            elif metodo == "GET" and partes == ["api", "painel"]:
+                self._responder(HTTPStatus.OK, w.painel())
+            elif metodo == "POST" and partes == ["api", "simulacao"]:
+                self._responder(HTTPStatus.OK, w.simulacao(self._corpo()))
             elif metodo == "POST" and partes == ["api", "cenario"]:
                 self._responder(HTTPStatus.OK, w.cenario(self._corpo()))
             else:

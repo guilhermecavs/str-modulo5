@@ -6,9 +6,9 @@ Saída: CSV leve no formato da base do sistema (ver str5.cidade):
     idCasa,lat,lon,quadra,idTransformador,idAlimentador,idSubestacao
 
 Tabelas usadas (nomes do Manual de Instruções da BDGD):
-  UCBT_tab  unidades consumidoras de baixa tensão (sem geometria na V11):
-            COD_ID, PN_CON (ponto de conexão), UNI_TR_MT (transformador), CTMT (circuito MT = alimentador),
-            SUB (subestação), MUN (código IBGE do município), SIT_ATIV (situação)
+  UCBT_tab  unidades consumidoras de baixa tensão (sem geometria e sem COD_ID na V11 de 2025):
+            PN_CON (ponto de conexão), UNI_TR_MT (transformador), CTMT (circuito MT = alimentador),
+            SUB (subestação), MUN (código IBGE do município, texto), SIT_ATIV (situação)
   PONNOT    pontos notáveis (postes) com geometria: COD_ID -> coordenada
   UNTRMT    transformadores de média tensão com geometria (fallback de posição / modo por transformador)
 
@@ -47,20 +47,21 @@ def _log(msg: str) -> None:
     print(f"[bdgd {time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def localizar_gdb(caminho: Path, pasta_extracao: Path) -> Path:
-    """Aceita a pasta .gdb ou o .gdb.zip (extrai uma vez)."""
+def localizar_gdb(caminho: Path) -> str:
+    """Aceita a pasta .gdb ou o .gdb.zip.
+
+    O zip NÃO é extraído: a BDGD da Cemig-D tem ~4 GB compactada e ~16 GB extraída. O GDAL lê
+    o geodatabase direto de dentro do zip pelo sistema de arquivos virtual /vsizip/.
+    """
     if caminho.is_dir():
-        return caminho
+        return str(caminho)
     if caminho.suffix == ".zip":
         with zipfile.ZipFile(caminho) as z:
             nomes = {n.split("/")[0] for n in z.namelist() if ".gdb" in n.split("/")[0]}
-            if len(nomes) != 1:
-                raise ValueError(f"esperava 1 .gdb dentro do zip, achei {sorted(nomes)}")
-            destino = pasta_extracao / nomes.pop()
-            if not destino.exists():
-                _log(f"extraindo {caminho.name} em {pasta_extracao} (uma vez só)...")
-                z.extractall(pasta_extracao)
-            return destino
+        if len(nomes) != 1:
+            raise ValueError(f"esperava 1 .gdb dentro do zip, achei {sorted(nomes)}")
+        # texto, não Path: Path juntaria a barra dupla de "/vsizip//Users/..." que o GDAL exige
+        return f"/vsizip/{caminho.resolve()}/{nomes.pop()}"
     raise FileNotFoundError(caminho)
 
 
@@ -71,6 +72,8 @@ def _camadas(gdb: Path) -> dict[str, str]:
 
 def _ler(gdb: Path, camada: str, colunas: list[str], geometria: bool, where: str | None = None, bbox=None):
     import pyogrio
+    if where and "MUN" in where and "MUN" not in colunas:
+        colunas = colunas + ["MUN"]  # o filtro só funciona se a coluna filtrada também for lida
     info = pyogrio.read_info(gdb, layer=camada)
     existentes = {c.upper(): c for c in info["fields"]}
     faltam = [c for c in colunas if c.upper() not in existentes]
@@ -100,7 +103,7 @@ def _filtro_mun(gdb: Path, camada: str, mun: str) -> str:
 
 def ler_ucs(gdb: Path, camadas: dict[str, str], mun: str):
     uc = camadas["UCBT_TAB"]
-    cols = ["COD_ID", "PN_CON", "UNI_TR_MT", "CTMT", "SUB", "MUN"]
+    cols = ["PN_CON", "UNI_TR_MT", "CTMT", "SUB", "MUN"]   # COD_ID não existe na V11 de 2025 nem é necessário
     try:
         df = _ler(gdb, uc, cols + ["SIT_ATIV"], False, where=_filtro_mun(gdb, uc, mun))
         antes = len(df)
@@ -112,15 +115,23 @@ def ler_ucs(gdb: Path, camadas: dict[str, str], mun: str):
     return df
 
 
-def ler_pontos(gdb: Path, camada: str, bbox) -> dict[str, tuple[float, float]]:
-    gdf = _para_wgs84(_ler(gdb, camada, ["COD_ID"], True, bbox=bbox))
+def _filtro_local(gdb, camada: str, mun: str, bbox) -> dict:
+    """Filtra pelo campo MUN quando a camada o tem (preciso); senão pela caixa envolvente."""
+    import pyogrio
+    campos = {f.upper() for f in pyogrio.read_info(gdb, layer=camada)["fields"]}
+    return {"where": _filtro_mun(gdb, camada, mun)} if "MUN" in campos else {"bbox": bbox}
+
+
+def ler_pontos(gdb: Path, camada: str, bbox, mun: str = MUN_UBERLANDIA) -> dict[str, tuple[float, float]]:
+    gdf = _para_wgs84(_ler(gdb, camada, ["COD_ID"], True, **_filtro_local(gdb, camada, mun, bbox)))
     gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
     pts = gdf.geometry.representative_point()
     return {str(k): (round(p.y, 7), round(p.x, 7)) for k, p in zip(gdf["COD_ID"], pts)}
 
 
-def ler_trafos(gdb: Path, camadas: dict[str, str], bbox) -> dict[str, dict]:
-    gdf = _para_wgs84(_ler(gdb, camadas["UNTRMT"], ["COD_ID", "CTMT", "SUB"], True, bbox=bbox))
+def ler_trafos(gdb: Path, camadas: dict[str, str], bbox, mun: str = MUN_UBERLANDIA) -> dict[str, dict]:
+    camada = camadas["UNTRMT"]
+    gdf = _para_wgs84(_ler(gdb, camada, ["COD_ID", "CTMT", "SUB"], True, **_filtro_local(gdb, camada, mun, bbox)))
     gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
     pts = gdf.geometry.representative_point()
     return {str(r.COD_ID): {"lat": round(p.y, 7), "lon": round(p.x, 7), "ctmt": str(r.CTMT), "sub": str(r.SUB)}
@@ -190,18 +201,18 @@ def preparar(gdb: Path, saida: Path, mun: str, modo: str, lado_quadra_m: float, 
              bbox=BBOX_UBERLANDIA) -> dict:
     rnd = random.Random(semente)
     camadas = _camadas(gdb)
-    _log(f"{gdb.name}: {len(camadas)} camadas")
+    _log(f"{Path(str(gdb)).name}: {len(camadas)} camadas")
     tem_uc = "UCBT_TAB" in camadas and "PONNOT" in camadas
     if modo == "auto":
         modo = "uc" if tem_uc else "transformador"
     if "UNTRMT" not in camadas:
         raise KeyError("a BDGD precisa da camada UNTRMT")
-    trafos = ler_trafos(gdb, camadas, bbox)
-    _log(f"UNTRMT: {len(trafos)} transformadores na caixa de Uberlândia")
+    trafos = ler_trafos(gdb, camadas, bbox, mun)
+    _log(f"UNTRMT: {len(trafos)} transformadores no município")
     if modo == "uc":
         ucs = ler_ucs(gdb, camadas, mun)
-        postes = ler_pontos(gdb, camadas["PONNOT"], bbox)
-        _log(f"PONNOT: {len(postes)} pontos na caixa")
+        postes = ler_pontos(gdb, camadas["PONNOT"], bbox, mun)
+        _log(f"PONNOT: {len(postes)} pontos no município")
         linhas, stats = montar_por_uc(ucs, postes, trafos, raio_poste_m, rnd)
     else:
         contagem = None
@@ -232,9 +243,9 @@ def preparar(gdb: Path, saida: Path, mun: str, modo: str, lado_quadra_m: float, 
     linhas.sort(key=lambda x: (x["alim"], x["trafo"], x["lat"], x["lon"]))
     casas = [Casa(i, x["lat"], x["lon"], grade.quadra(x["lat"], x["lon"]), x["trafo"], x["alim"], x["sub"])
              for i, x in enumerate(linhas, 1)]
-    cidade = Cidade(casas, f"bdgd:{gdb.name}:{modo}")
+    cidade = Cidade(casas, f"bdgd:{Path(str(gdb)).name}:{modo}")
     cidade.exportar_csv(saida)
-    resumo = {"modo": modo, "municipio": mun, "gdb": gdb.name, **cidade.resumo(), **dict(stats),
+    resumo = {"modo": modo, "municipio": mun, "gdb": Path(str(gdb)).name, **cidade.resumo(), **dict(stats),
               "lado_quadra_m": lado_quadra_m}
     saida.with_suffix(".json").write_text(json.dumps(resumo, indent=2, ensure_ascii=False), encoding="utf-8")
     _log(f"base gerada em {saida}: {json.dumps(resumo, ensure_ascii=False)}")
@@ -244,7 +255,7 @@ def preparar(gdb: Path, saida: Path, mun: str, modo: str, lado_quadra_m: float, 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="str5-bdgd", description="Prepara a BDGD (ANEEL) de Uberlândia para o 5b")
     config.adicionar_argumentos(ap)
-    ap.add_argument("gdb", type=Path, help="pasta .gdb ou arquivo .gdb.zip da BDGD")
+    ap.add_argument("gdb", type=Path, help="pasta .gdb ou arquivo .gdb.zip da BDGD (lido sem extrair)")
     ap.add_argument("--saida", type=Path, default=config.RAIZ / "dados" / "base_uberlandia.csv")
     ap.add_argument("--municipio", default=MUN_UBERLANDIA, help="código IBGE (Uberlândia = 3170206)")
     ap.add_argument("--modo", choices=["auto", "uc", "transformador"], default="auto")
@@ -255,7 +266,7 @@ def main(argv=None) -> int:
     ap.add_argument("--listar", action="store_true", help="só lista as camadas e campos do .gdb")
     args = ap.parse_args(argv)
     cfg = config.de_argumentos(args)
-    gdb = localizar_gdb(args.gdb, config.RAIZ / "dados")
+    gdb = localizar_gdb(args.gdb)
     if args.listar:
         import pyogrio
         for nome, geom in pyogrio.list_layers(gdb):

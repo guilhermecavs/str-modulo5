@@ -8,12 +8,13 @@ import threading
 import time
 
 from str5 import cidade as cid
-from str5 import config, log
+from str5 import config, log, tempo_real
 from str5.contrato import pacotes as pk
 from str5.contrato.codigos import TabelaCodigos
 from str5.gerador import cenario as cen
 from str5.gerador.motor import MotorGerador
 from str5.rede import criar_envio
+from str5.rede.simulacao import RedeSimulada
 
 
 class AppGerador:
@@ -28,7 +29,11 @@ class AppGerador:
                                         cfg.caminho("contrato.versao"))
         destino = cfg.caminho("enderecos.cep")
         self.saida = criar_envio(cfg, destino["host"], destino["porta"], self.carimbador, "gerador.saida")
-        self.motor = MotorGerador(cfg, self.cidade, self.saida, self.carimbador, self.codigos)
+        rs = cfg.caminho("gerador.rede_simulada")
+        # o motor envia pela rede de medição simulada, que repassa (ou perde/atrasa) para a saída real
+        self.rede = RedeSimulada(self.saida, self.carimbador, float(rs["perda_pct"]), float(rs["atraso_ms"]),
+                                 float(rs["jitter_ms"]), int(rs["semente"]))
+        self.motor = MotorGerador(cfg, self.cidade, self.rede, self.carimbador, self.codigos)
         self.roteiros: list[cen.Roteiro] = []
         self.terminou = threading.Event()
         self._t0 = time.monotonic()
@@ -42,6 +47,7 @@ class AppGerador:
         for r in self.roteiros:
             r.parar()
         self.motor.parar()
+        self.rede.parar()
         self.saida.parar(esvaziar_s=1.0)
 
     def rodar_cenario(self, caminho: str, encerrar_ao_fim: bool = False) -> cen.Roteiro:
@@ -55,7 +61,9 @@ class AppGerador:
         s = self.saida.resumo()
         dt = max(1e-6, time.monotonic() - self._t0)
         return {"base": self.cidade.resumo(), **self.motor.resumo(), **s,
-                "taxa_media_pps": round(s["enviados"] / dt, 1), "seq": self.carimbador.ultimo_seq}
+                "taxa_media_pps": round(s["enviados"] / dt, 1), "seq": self.carimbador.ultimo_seq,
+                "rede_simulada": self.rede.estado(), "ultimo_suspiro": self.motor.envio_imediato,
+                "tempo_real": tempo_real.registro().resumo(dt)}
 
 
 def main(argv=None) -> int:
@@ -70,6 +78,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     cfg = config.de_argumentos(args)
     log.configurar(cfg)
+    tempo_real.configurar(cfg)
     if args.exportar_base:
         c = cid.carregar(cfg)
         c.exportar_csv(args.exportar_base)

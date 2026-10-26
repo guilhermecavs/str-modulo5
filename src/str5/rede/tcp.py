@@ -16,6 +16,7 @@ import time
 from str5.contrato import pacotes as pk
 from str5.log import evento
 from str5.rede.comum import AoEnviado, AoPacote, ContabilidadeRecepcao, EnvioBase
+from str5.tempo_real import Definicao, registro
 
 
 def _nodelay(s: socket.socket) -> None:
@@ -192,16 +193,22 @@ class ClienteTCP(EnvioBase):
 
     def _enviar_enquanto_conectado(self, s: socket.socket) -> None:
         self._ultimo_hb = 0.0  # heartbeat imediato ao conectar
+        monitorar = bool(self.cfg.caminho("tempo_real.monitorar", False))
+        prazo = float(self.cfg.caminho("tempo_real.prazo_heartbeat_ms", self.heartbeat_s * 1000))
+        tarefa_hb = registro().tarefa(Definicao(f"heartbeat_{self.carimbador.modulo}", "periodica",
+                                                self.heartbeat_s * 1000, prazo, "1/1 a cada 1 s (contrato)"))
         while not self._parar.is_set():
             if self._servidor_fechou(s):
                 return
             lote = self.fila.retirar_lote(self.LOTE_MAX, self._espera_ate_heartbeat())
             if self._parar.is_set() and not lote:
                 return
+            liberacao_hb = self._ultimo_hb + self.heartbeat_s if self._ultimo_hb else time.monotonic()
             if self._hora_do_heartbeat():
                 lote.append(None)  # marca: heartbeat no fim do lote (seq carimbado em ordem)
             if not lote:
                 continue
+            inicio_lote = time.monotonic()
             partes = []
             enviados = []
             for p in lote:
@@ -220,7 +227,10 @@ class ClienteTCP(EnvioBase):
                 return
             t = time.perf_counter()
             if lote[-1] is None:
-                self._ultimo_hb = time.monotonic()
+                fim_hb = time.monotonic()
+                if monitorar and self._ultimo_hb:
+                    tarefa_hb.registrar(liberacao_hb, inicio_lote, fim_hb)
+                self._ultimo_hb = fim_hb
                 self.heartbeats_enviados += 1
             self.enviados += len(enviados)
             if self.ao_enviado:

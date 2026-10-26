@@ -35,6 +35,13 @@ tempo:
   periodo_telemetria_ms: 60000   # cada casa envia 1 telemetria por minuto
   fator_aceleracao: 1.0          # >1 acelera a demonstração (período e janela divididos por ele)
 
+tempo_real:                      # análise de tempo real (monitor de tarefas, ver str5/tempo_real.py)
+  monitorar: true                # mede C, R, jitter e perdas de prazo de cada tarefa (~1 µs por ativação)
+  gil_switch_ms: null            # intervalo de troca do GIL (null = padrão do Python, 5 ms); entra como bloqueio B
+  taxa_projeto_pps: 5000         # 300 mil casas / 60 s: separação mínima de projeto do processar 103/1 = 0,2 ms
+  prazo_processar_ms: 50         # RT-02: o 103/1 precisa ser processado (e o alarme gerado) em até 50 ms
+  prazo_heartbeat_ms: 1000       # heartbeat sai a cada 1 s; atraso maior que 1 período é perda de prazo
+
 log:
   nivel: INFO
   formato: json                  # json | texto
@@ -56,7 +63,13 @@ gerador:                         # módulo 5b
     quadras_por_alimentador: 40
     alimentadores_por_subestacao: 6
   passo_ms: 10                   # granularidade do escalonador (envios espalhados ao longo do minuto)
-  envio_imediato_na_mudanca: false  # true: casa manda o 103/1 assim que muda de estado (além do periódico)
+  envio_imediato_na_mudanca: false  # "último suspiro" (last gasp): casa manda o 103/1 assim que muda de estado
+                                    # (além do periódico). Também pode ser ligado na página web / CLI `suspiro on`.
+  rede_simulada:                 # rede de medição casa -> concentrador (AMI), ver str5/rede/simulacao.py
+    perda_pct: 0                 # % de 103/1 que se perdem (o 5a vê a lacuna de seq)
+    atraso_ms: 0                 # atraso fixo de cada 103/1
+    jitter_ms: 0                 # variação ± do atraso
+    semente: 7
   web:                           # interface web do 5b (str5-gerador --web): fora do caminho de tempo real
     host: 127.0.0.1              # só esta máquina; use 0.0.0.0 para abrir de outro computador
     porta: 8050
@@ -82,6 +95,10 @@ cep:                             # módulo 5a
   fila_max: 200000               # fila rede -> motor (cheia = descarte contabilizado, nunca bloqueia o socket)
   populacao: auto                # auto | arquivo | aprendida (de onde vem N_casas_area do modo proporcional)
   arquivo_base: null             # CSV de casas (mesmo formato do 5b); se null usa a base sintética com a mesma semente
+  painel:                        # série de métricas por segundo para o painel ao vivo (página do 5b)
+    host: 127.0.0.1              # só leitura; 0.0.0.0 se a página do 5b estiver em outra máquina
+    porta: 8055
+    pontos: 120                  # últimos 120 s
   metricas:
     intervalo_ms: 5000
     arquivo_csv: null            # ex.: resultados/metricas_cep.csv
