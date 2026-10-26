@@ -65,6 +65,8 @@ def main(argv=None) -> int:
     ap.add_argument("--sem-cli", action="store_true", help="sem CLI interativa (docker/testes); "
                                                            "encerra ao fim do cenário")
     ap.add_argument("--exportar-base", metavar="CSV", help="só exporta a base de casas para CSV e sai")
+    ap.add_argument("--web", action="store_true", help="liga a interface web com mapa (gerador.web.*)")
+    ap.add_argument("--abrir", action="store_true", help="com --web: abre a página no navegador")
     args = ap.parse_args(argv)
     cfg = config.de_argumentos(args)
     log.configurar(cfg)
@@ -75,10 +77,19 @@ def main(argv=None) -> int:
         return 0
     app = AppGerador(cfg).iniciar()
     signal.signal(signal.SIGTERM, lambda *_: app.terminou.set())
+    web = None
+    if args.web:
+        from str5.gerador.web import InterfaceWeb
+        w = cfg.caminho("gerador.web")
+        web = InterfaceWeb(app, w["host"], int(w["porta"]), int(w["max_pontos"])).iniciar()
+        print(f"Interface web do 5b: {web.url}", flush=True)
+        if args.abrir:
+            import webbrowser
+            webbrowser.open(web.url)
     try:
         if args.cenario:
             app.rodar_cenario(args.cenario, encerrar_ao_fim=args.sem_cli)
-        if args.sem_cli:
+        if args.sem_cli or (args.web and not sys.stdin.isatty()):
             app.terminou.wait()
         else:
             from str5.gerador.cli import CLI
@@ -86,6 +97,8 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if web:
+            web.parar()
         app.parar()
         log.evento(app.log, "gerador_encerrado", **{k: v for k, v in app.status().items() if k != "base"})
     return 0

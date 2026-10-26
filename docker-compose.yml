@@ -1,5 +1,6 @@
 # Sobe o módulo 5 completo em 3 contêineres (rede própria, pacotes trafegam de verdade entre eles):
 #   docker compose up --build
+# Página do 5b (criar/apagar eventos): http://localhost:8050
 # Mapa dos alarmes: resultados/mapa_alarmes.html (atualiza a cada 2 s).
 # Para usar a CLI interativa do 5b em vez do cenário:  docker compose run --rm gerador str5-gerador --config config/demo.yaml
 x-comum: &comum
@@ -22,5 +23,9 @@ services:
     depends_on: [mock3]
   gerador:
     <<: *comum
-    command: ["str5-gerador", "--config", "config/demo.yaml", "--cenario", "config/cenarios/demo.yaml", "--sem-cli"]
+    command: ["str5-gerador", "--config", "config/demo.yaml", "--web", "--sem-cli"]
+    environment:
+      STR5__enderecos__cep__host: cep
+      STR5__gerador__web__host: 0.0.0.0     # dentro do contêiner precisa escutar em todas as interfaces
+    ports: ["8050:8050"]
     depends_on: [cep]

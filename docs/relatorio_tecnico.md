@@ -164,7 +164,7 @@ flowchart LR
 | Classe | Nº | Requisito | Origem | Prio | Tipo de validação |
 |---|---|---|---|---|---|
 | 1 – Funcional (5b) | RF-01 | O 5b tem gerador próprio de pacotes `103/1` com telemetria de cada casa a cada 60 s, espalhada uniformemente no período | Professor | 1 | T-gerador: 1 envio por casa por período; contagem por balde de 100 ms entre 70% e 130% da média |
-| | RF-02 | Criar e apagar eventos por código numérico em uma área geográfica (quadra, transformador, alimentador, subestação, círculo, casas) com % opcional | Professor | 1 | CLI e cenários; T-gerador (sobreposição de eventos, % e isoladas) |
+| | RF-02 | Criar e apagar eventos por código numérico em uma área geográfica (quadra, transformador, alimentador, subestação, círculo, casas) com % opcional | Professor | 1 | Página web, CLI e cenários; T-gerador (sobreposição, % e isoladas); T-web (API e validação) |
 | | RF-03 | Usar a BDGD (PRODIST Módulo 10) de Uberlândia como base; modo sintético equivalente sem a BDGD | Professor | 2 | T-bdgd com `.gdb` de esquema V11; mesmo CSV nos dois modos |
 | | RF-04 | Escala configurável (1 mil a 300 mil casas) e aceleração de tempo | Projeto | 1 | Teste de carga com 300 mil casas; demo com fator 10 |
 | 2 – Funcional (5a) | RF-05 | **R1:** muitos `103/1` do mesmo código na mesma área → **um** `103/2` ao Módulo 3 com o ID de todas as casas afetadas | Professor | 1 | T-motor (limiar, uma vez só), integração pela rede |
@@ -239,21 +239,33 @@ stateDiagram-v2
 
 ### 2.4.3 – Interfaces de usuário
 
-**5b – CLI interativa** (`str5-gerador`). Comandos: `criar <código> <alvo> [pct]`, `apagar <id|todos>`, `listar`, `areas <nível> [n]`, `info <nível> <id>`, `codigos`, `status`, `cenario <arquivo>`, `sair`. Alvos: `quadra Q-12`, `trafo T-00012`, `alim AL-003`, `se SE-01`, `circulo <lat> <lon> <raio>`, `isoladas <n>`, `casas 10,11,12`. A forma `#k` (k-ésima área em ordem alfabética) deixa os cenários válidos tanto na base sintética quanto na BDGD.
+O 5b tem duas formas de criar e apagar eventos. As duas chamam as mesmas funções do motor do gerador, então o resultado é idêntico.
+
+**Página web com mapa** (`str5-gerador --web`, em `http://localhost:8050`). É a interface para quem não conhece o sistema, usada na apresentação. O operador segue 3 passos:
+
+1. **Onde vai acontecer:** clica numa quadra do mapa e escolhe o que falha: a quadra, um dos transformadores que a atendem, o alimentador ou a subestação. A área escolhida fica destacada em amarelo. Há também os modos **círculo** (clique marca o centro, com raio ajustável) e **casas soltas** (n casas, cada uma numa quadra diferente).
+2. **O que vai acontecer:** falta de energia, subtensão, sobretensão ou oscilação, e o percentual de casas da área atingidas.
+3. **Criar:** as casas afetadas aparecem no mapa com a cor do evento.
+
+A lista "Acontecendo agora" mostra os eventos ativos com o botão **Restabelecer**, e o rodapé mostra se o envio para o 5a está conectado, os pacotes por segundo e o último `seq`. Há também um seletor para rodar os roteiros prontos.
+
+![Figura 2.4.3.1 – Página web do 5b: uma sobretensão num círculo de 300 m (868 casas) e 5 casas soltas com falta de energia. Só a sobretensão gerou alarme no CEP.](img/interface_web_5b.jpg)
+
+**A página fica fora do caminho de tempo real.** O servidor HTTP roda em threads próprias e só chama `criar`/`apagar` do motor, que seguram a trava por microssegundos. As leituras da página (eventos ativos, casas afetadas) são cópias feitas sob a trava. O escalonador da telemetria nunca espera a página. O teste `test_pagina_aberta_nao_atrapalha_a_telemetria` coloca 4 clientes fazendo requisições sem parar enquanto o gerador envia 1.000 pkt/s e verifica que todas as casas continuam enviando no período, com distribuição uniforme e atraso máximo do escalonador abaixo de 50 ms. Com a página em uso e o 5a real, o CEP manteve ~5.000 pkt/s, latência p99 de 3,3 ms e nenhuma perda.
+
+Proteções da página: escuta só em `127.0.0.1` por padrão; corpo das requisições limitado a 64 KiB; código, alvo e percentual validados (erro 400 com mensagem); roteiros só da pasta `config/cenarios` (nada de caminho arbitrário vindo da rede); no navegador, todo texto é inserido com `textContent`.
+
+**CLI interativa** (`str5-gerador`). Útil para quem prefere o terminal e para roteiros. Comandos: `criar <código> <alvo> [pct]`, `apagar <id|todos>`, `listar`, `areas <nível> [n]`, `info <nível> <id>`, `codigos`, `status`, `cenario <arquivo>`, `sair`. Alvos: `quadra Q-12`, `trafo T-00012`, `alim AL-003`, `se SE-01`, `circulo <lat> <lon> <raio>`, `isoladas <n>`, `casas 10,11,12`. A forma `#k` (k-ésima área em ordem alfabética) deixa os cenários válidos tanto na base sintética quanto na BDGD.
 
 ```
-5b> areas trafo 3
-  2000 áreas de nível transformador; primeiras 3:
-   #1    T-00001             15 casas
 5b> criar 1 trafo #12
   criado E1: código 1 (FALTA_ENERGIA) em transformador T-00012, 15 casas
-5b> criar 2 circulo -18.92 -48.26 250 50
 5b> listar
   E1   código 1 FALTA_ENERGIA      15 casas  transformador T-00012
 5b> apagar E1
 ```
 
-**Mock do Módulo 3** (`str5-mock3`). Imprime cada `103/2` no terminal (NOVO / ATUALIZADO / FIM, com área, casas, raio e latência) e mantém `resultados/mapa_alarmes.html`: um mapa Leaflet de Uberlândia com um círculo por alarme (centro e `raioM`), cor por código, R3 tracejado e alarmes encerrados em cinza. A página recarrega a cada 2 s.
+**Mock do Módulo 3** (`str5-mock3`). Imprime cada `103/2` no terminal (NOVO / ATUALIZADO / FIM, com área, casas, raio e latência) e mantém `resultados/mapa_alarmes.html`: um mapa Leaflet de Uberlândia com um círculo por alarme (centro e `raioM`), cor por código, R3 tracejado e alarmes encerrados em cinza. A página recarrega a cada 2 s. Na apresentação, as duas páginas ficam lado a lado: numa o evento é provocado, na outra o CEP o detecta.
 
 ## 2.5 – Interfaces de comunicação e infraestrutura de TIC
 
@@ -565,12 +577,13 @@ a cada tick, para cada código c que mudou:
 | `test_gerador.py` (T-gerador) | base sintética e hierarquia; CSV ida e volta; sobreposição de eventos; % e casas isoladas; envio uniforme (baldes de 100 ms); modo v1.0; cenário roteirizado com passo inválido |
 | `test_cep_motor.py` (T-motor) | R1 proporcional (dispara no limiar e uma vez só); R1 absoluto; piso; casas isoladas e códigos misturados não disparam; centroide e raio; alarme que cresce agregado; v1.0 sem reenvio; R2 por código 0 e por expiração; fim desligado; janela deslizante; troca de código; área por transformador; 103/2 válidos |
 | `test_cep_topologia.py` (T-topologia) | escalada transformador → alimentador → subestação com `alarmesFilhos`; R2 do R3; confirmação evita trafos intermediários; trafo sozinho confirmado após 1 período |
+| `test_web.py` (T-web) | página e rotas da API; criar (trafo, círculo, isoladas), listar, casas afetadas (amostradas), restabelecer; entradas inválidas recusadas (código 0 ou fora da tabela, área inexistente, pct, JSON inválido, corpo > 64 KiB, roteiro fora da pasta); **4 clientes martelando a API não atrasam a telemetria** |
 | `test_bdgd.py` (T-bdgd) | `.gdb` com esquema V11 (SIRGAS 2000): modo UC (poste), UC sem poste vai para o trafo, outro município e UC desligada filtrados; modo transformador usa a contagem de UCs; amostragem por transformador inteiro |
 | `test_integracao.py` | **3 processos pela rede** (TCP e UDP): cenário com transformador, 5 isoladas e quadra com subtensão → exatamente 2 alarmes R1, R2 apontando para o alarme certo, R3 = transformador correto, 0 perdas |
 | `test_mock3.py` | união de `casasAfetadas` pelo `idAlarme` e fim de alarme como o Módulo 3 deve fazer; mapa HTML não executa conteúdo vindo da rede (`idAlarme` malicioso é escapado) |
 | `test_robustez.py` | 5a morto com SIGKILL e religado; lixo na porta 5500; mock do 3 fora durante um evento → alarme entregue do buffer quando ele volta; gerador sobrevive; `idAlarme` não colide entre execuções |
 
-Resultado: **67 testes, todos passando** (`uv run pytest`, ~50 s).
+Resultado: **80 testes, todos passando** (`uv run pytest`, ~55 s).
 
 ### 3.6.2 – Teste de robustez (resumo)
 
@@ -629,7 +642,7 @@ Tudo o que está neste documento pode ser reproduzido a partir do repositório:
 |---|---|
 | Instalar | `uv sync --extra dev` |
 | Todos os testes | `uv run pytest` |
-| Demonstração (3 terminais ou `scripts/demo.sh`) | ver `README.md` e `docs/roteiro_demonstracao.md` |
+| Demonstração (3 terminais, página web com `--web`, ou `scripts/demo.sh`) | ver `README.md` e `docs/roteiro_demonstracao.md` |
 | Teste de carga | `uv run python scripts/teste_carga.py` |
 | Base real (BDGD) | `uv sync --extra bdgd` e `uv run str5-bdgd <Cemig-D_…gdb.zip>` |
 | Em contêineres | `docker compose up --build` |

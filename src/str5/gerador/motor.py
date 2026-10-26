@@ -117,6 +117,16 @@ class MotorGerador:
             self.apagar(eid)
         return len(ids)
 
+    def eventos_snapshot(self) -> list[EventoGerador]:
+        """Cópia da lista de eventos ativos (leitura segura de outra thread, ex.: a interface web)."""
+        with self._trava:
+            return list(self.eventos.values())
+
+    def afetadas_snapshot(self) -> list[tuple[int, int]]:
+        """(índice da casa, código atual) de todas as casas afetadas, copiado sob a trava."""
+        with self._trava:
+            return [(i, self.codigo_casa[i]) for i in self._eventos_da_casa]
+
     def casas_afetadas(self) -> int:
         return len(self._eventos_da_casa)
 

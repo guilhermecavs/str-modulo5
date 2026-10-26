@@ -57,6 +57,10 @@ gerador:                         # módulo 5b
     alimentadores_por_subestacao: 6
   passo_ms: 10                   # granularidade do escalonador (envios espalhados ao longo do minuto)
   envio_imediato_na_mudanca: false  # true: casa manda o 103/1 assim que muda de estado (além do periódico)
+  web:                           # interface web do 5b (str5-gerador --web): fora do caminho de tempo real
+    host: 127.0.0.1              # só esta máquina; use 0.0.0.0 para abrir de outro computador
+    porta: 8050
+    max_pontos: 20000            # casas afetadas desenhadas no mapa (acima disso, amostra)
 
 cep:                             # módulo 5a
   modulo: "5a"

@@ -15,9 +15,10 @@ sleep 1.5
 echo "mock3 (pid $MOCK) e 5a (pid $CEP) rodando. Acompanhe em outro terminal:"
 echo "  tail -f logs/mock3.log      # alarmes 103/2 chegando no módulo 3"
 echo "  tail -f logs/cep.log        # métricas e decisões do CEP"
-echo "  open resultados/mapa_alarmes.html"
+echo "  open resultados/mapa_alarmes.html   # alarmes (módulo 3)"
+echo "  página do 5b: http://localhost:8050"
 if [[ "${1:-}" == "--cenario" ]]; then
-  uv run str5-gerador --config "$CONFIG" --cenario config/cenarios/demo.yaml
+  uv run str5-gerador --config "$CONFIG" --web --abrir --cenario config/cenarios/demo.yaml
 else
-  uv run str5-gerador --config "$CONFIG"
+  uv run str5-gerador --config "$CONFIG" --web --abrir
 fi

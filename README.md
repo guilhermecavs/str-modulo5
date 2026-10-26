@@ -6,7 +6,7 @@ O Módulo 5 tem como planta **a cidade de Uberlândia** (~300 mil unidades consu
 
 | Programa | Comando | O que faz |
 |---|---|---|
-| **5b** gerador | `str5-gerador` | simula as casas (base sintética ou **BDGD/ANEEL**), envia `103/1` e deixa **criar e apagar eventos** por área geográfica (CLI interativa ou cenário YAML) |
+| **5b** gerador | `str5-gerador` | simula as casas (base sintética ou **BDGD/ANEEL**), envia `103/1` e deixa **criar e apagar eventos** por área geográfica: **página web com mapa** (`--web`), CLI interativa ou cenário YAML |
 | **5a** CEP | `str5-cep` | servidor na porta **5500**; correlaciona os eventos (regras R1, R2 e R3) e envia **um** alarme `103/2` por causa ao módulo 3 (porta **5300**) |
 | mock do 3 | `str5-mock3` | servidor na 5300 que mostra os `103/2` no terminal e num mapa HTML (para testar sem o colega) |
 | BDGD | `str5-bdgd` | preparação **offline** da BDGD da Cemig-D: filtra Uberlândia e gera `dados/base_uberlandia.csv` |
@@ -33,6 +33,29 @@ Sem uv: `python3.12 -m venv .venv && . .venv/bin/activate && pip install -e ".[d
 ## 2. Demonstração rápida (3 terminais)
 
 O tempo é acelerado 10x (`config/demo.yaml`: telemetria a cada 6 s, 30 mil casas).
+
+### Com a página web (recomendado para apresentar)
+
+```bash
+# terminal 1 — mock do módulo 3 (mostra os alarmes)
+uv run str5-mock3 --config config/demo.yaml
+
+# terminal 2 — 5a CEP
+uv run str5-cep --config config/demo.yaml --set log.formato=texto
+
+# terminal 3 — 5b gerador com a página web (abre o navegador sozinho)
+uv run str5-gerador --config config/demo.yaml --web --abrir
+```
+
+Na página `http://localhost:8050`:
+
+1. **Onde:** clique numa quadra do mapa e escolha o que falha (a quadra, o transformador, o alimentador ou a subestação). Também dá para marcar um **círculo** ou escolher **casas soltas** espalhadas.
+2. **O quê:** falta de energia, subtensão, sobretensão ou oscilação, e quantas casas da área são atingidas.
+3. **Criar:** as casas afetadas ficam coloridas no mapa. Na lista "Acontecendo agora", o botão **Restabelecer** devolve a energia.
+
+Os alarmes aparecem no terminal 1 e em `resultados/mapa_alarmes.html`. Deixe as duas páginas lado a lado: numa você provoca o evento, na outra vê o CEP detectando. A CLI `5b>` continua funcionando no terminal 3.
+
+### Só com a CLI
 
 ```bash
 # terminal 1 — mock do módulo 3 (mostra os alarmes)
@@ -61,13 +84,13 @@ No terminal 3:
 Abra `resultados/mapa_alarmes.html` no navegador: é o mapa de Uberlândia com os alarmes, atualizado a cada 2 s.
 
 **Atalhos:**
-- `scripts/demo.sh` sobe o mock e o 5a em segundo plano (logs em `logs/`) e abre a CLI.
+- `scripts/demo.sh` sobe o mock e o 5a em segundo plano (logs em `logs/`) e abre a CLI com a página web.
 - `scripts/demo.sh --cenario` roda o roteiro automático `config/cenarios/demo.yaml`.
 
 ### Em contêineres
 
 ```bash
-docker compose up --build    # mock3 + cep + gerador rodando o cenário da demo; mapa em resultados/
+docker compose up --build    # mock3 + cep + gerador; página do 5b em http://localhost:8050, alarmes em resultados/
 ```
 
 ### Em máquinas diferentes
@@ -152,7 +175,7 @@ src/str5/
   contrato/             cabeçalho comum, NDJSON, validação, seq (Contrato de Pacotes)
   rede/                 TCP (servidor 1 thread/emissor, cliente com heartbeat/reconexão/buffer) e UDP
   cidade.py             modelo da planta: casas + hierarquia SE → alimentador → trafo (sintética ou CSV)
-  gerador/              5b: motor + escalonador, CLI interativa, cenários
+  gerador/              5b: motor + escalonador, CLI interativa, página web (web.py + web/index.html), cenários
   cep/                  5a: motor CEP (R1/R2), topologia (R3), serviço (threads/fila), métricas
   mock3/                mock do módulo 3 (terminal + mapa Leaflet)
   bdgd/                 preparação offline da BDGD
