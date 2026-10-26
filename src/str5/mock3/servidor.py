@@ -73,7 +73,10 @@ def _html(alarmes: list[dict], codigos: TabelaCodigos, emissores: int) -> str:
             "causa": a.get("nivelCausa", ""), "cor": CORES.get(a["codigoEvento"], "#455a64"),
             "origem": a.get("idAlarmeOrigem", ""), "duracao": a.get("duracaoMs"),
         })
-    js = json.dumps(dados, ensure_ascii=False)
+    # Os campos vêm de pacotes da rede (sem autenticação): escapa para contexto <script> e,
+    # no JS, todo texto passa por esc() antes de virar HTML.
+    js = (json.dumps(dados, ensure_ascii=False)
+          .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
     hora = time.strftime("%H:%M:%S")
     return f"""<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
 <meta http-equiv="refresh" content="2"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -89,18 +92,20 @@ def _html(alarmes: list[dict], codigos: TabelaCodigos, emissores: int) -> str:
 atualizado {hora} · emissores conectados: {emissores}<div id="lista"></div></div>
 <script>
 const A={js};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}})[c]);
+const cor_ok=c=>/^#[0-9a-f]{{6}}$/i.test(c)?c:'#455a64';
 const m=L.map('mapa');L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png',{{maxZoom:19,attribution:'© OpenStreetMap'}}).addTo(m);
 const b=[];const lista=document.getElementById('lista');
 A.slice().reverse().forEach(a=>{{
-  const cor=a.ativo?a.cor:'#9e9e9e';
+  const cor=a.ativo?cor_ok(a.cor):'#9e9e9e';
   if(a.regra!=='R2_RESTABELECIMENTO'){{
     L.circle([a.lat,a.lon],{{radius:a.raio,color:cor,fillOpacity:a.ativo?.35:.1,dashArray:a.regra.startsWith('R3')?'6':null}})
-     .bindPopup(`<b>${{a.id}}</b> ${{a.regra}}<br>${{a.nome}} · ${{a.casas}} casas<br>${{a.area}} ${{a.causa}}`).addTo(m);
+     .bindPopup(`<b>${{esc(a.id)}}</b> ${{esc(a.regra)}}<br>${{esc(a.nome)}} · ${{esc(a.casas)}} casas<br>${{esc(a.area)}} ${{esc(a.causa)}}`).addTo(m);
     b.push([a.lat,a.lon]);
   }}
   const d=document.createElement('div');d.className='a'+(a.ativo?'':' fim');d.style.borderColor=cor;
-  d.innerHTML=`<b>${{a.id}}</b> ${{a.ativo?'ATIVO':'encerrado'}}<br>${{a.regra}} · ${{a.nome}}<br>${{a.casas}} casas · ${{a.area}} ${{a.causa}}`
-   +(a.origem?`<br>encerra ${{a.origem}} (${{Math.round((a.duracao||0)/1000)}} s)`:'');
+  d.innerHTML=`<b>${{esc(a.id)}}</b> ${{a.ativo?'ATIVO':'encerrado'}}<br>${{esc(a.regra)}} · ${{esc(a.nome)}}<br>${{esc(a.casas)}} casas · ${{esc(a.area)}} ${{esc(a.causa)}}`
+   +(a.origem?`<br>encerra ${{esc(a.origem)}} (${{Math.round((a.duracao||0)/1000)}} s)`:'');
   lista.appendChild(d);
 }});
 if(b.length)m.fitBounds(b,{{maxZoom:16,padding:[30,30]}});else m.setView([-18.9186,-48.2772],12);
