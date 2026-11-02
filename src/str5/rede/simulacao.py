@@ -58,14 +58,18 @@ class RedeSimulada:
         return bool(self.perda_pct or self.atraso_ms or self.jitter_ms)
 
     def enviar(self, p: dict) -> None:
-        if self.perda_pct and self._rnd.random() * 100 < self.perda_pct:
-            self.descartados += 1
+        with self._trava:                 # várias threads do escalonador passam por aqui
+            perdido = bool(self.perda_pct) and self._rnd.random() * 100 < self.perda_pct
+            if perdido:
+                self.descartados += 1
+            espera = max(0.0, self.atraso_ms + self._rnd.uniform(-self.jitter_ms, self.jitter_ms)) / 1000.0
+            imediato = not (self.atraso_ms or self.jitter_ms)
+        if perdido:
             self.carimbador.carimbar(p)   # consome o seq: o 5a vê a lacuna = pacote perdido
             return
-        if not (self.atraso_ms or self.jitter_ms):
+        if imediato:
             self.saida.enviar(p)
             return
-        espera = max(0.0, self.atraso_ms + self._rnd.uniform(-self.jitter_ms, self.jitter_ms)) / 1000.0
         with self._cond:
             heapq.heappush(self._fila, (time.monotonic() + espera, next(self._ordem), p))
             self.atrasados += 1

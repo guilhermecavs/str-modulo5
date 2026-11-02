@@ -131,6 +131,7 @@ Parâmetros principais das regras (justificativa na seção 3.5.2 do relatório)
 
 | Chave | Padrão | Significado |
 |---|---|---|
+| `gerador.threads` | `1` | threads do escalonador do 5b, cada uma com uma faixa de casas (Prática 1): número ou `auto` (1 por núcleo) |
 | `cep.area` | `quadra` | área de agregação (`quadra`, `idTransformador`, `idAlimentador`) |
 | `cep.r1.modo` | `proporcional` | `proporcional` (N_afetadas/N_área ≥ p_min) ou `absoluto` (N_afetadas ≥ n_min) |
 | `cep.r1.p_min` / `n_min` | 0,30 / 5 | limiar proporcional / piso absoluto |
@@ -179,9 +180,11 @@ Os resultados (JSON, CSV de métricas por segundo e tabela Markdown) ficam em `r
 ```bash
 uv run python scripts/experimentos.py tempo_real   # análise de tempo real por tarefas (~9 min)
 uv run python scripts/experimentos.py deteccao     # rede ruim e último suspiro (~8 min)
+uv run python scripts/experimentos.py threads      # 5b com 1 x 4 threads em carga nominal (~9 min)
+uv run python scripts/speedup.py                   # speedup: threads x processos x E/S (~2 min)
 ```
 
-As tabelas prontas ficam em `resultados/experimentos/*.md` e entram nas seções 3.7 e 3.8 do relatório. O PDF é gerado com `scripts/gerar_pdf.sh`.
+As tabelas prontas ficam em `resultados/experimentos/*.md` e entram nas seções 3.7, 3.8 e 3.10 do relatório. O PDF é gerado com `scripts/gerar_pdf.sh`.
 
 ## 6. Estrutura do repositório
 

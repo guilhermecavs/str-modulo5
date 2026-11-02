@@ -1,11 +1,11 @@
 # MÓDULO 5: CEP DE CAUSAS RAÍZES E GERADOR DE EVENTOS GEOGRÁFICOS
 
-**Documento TR-05 · Versão 1.1 · Projeto da disciplina Sistemas em Tempo Real (STR)**
+**Documento TR-05 · Versão 1.2 · Projeto da disciplina Sistemas em Tempo Real (STR)**
 Graduação em Engenharia de Computação · Faculdade de Engenharia Elétrica · Universidade Federal de Uberlândia
 
 | 1. Data versão original | 2. Data última atualização | 3. Data coberta |
 |---|---|---|
-| 26-10-2026 | 26-10-2026 | OUT/26 |
+| 26-10-2026 | 01-11-2026 | NOV/26 |
 
 | Campo | Conteúdo |
 |---|---|
@@ -28,6 +28,7 @@ Graduação em Engenharia de Computação · Faculdade de Engenharia Elétrica �
 |---|---|---|
 | 1.0 | outubro/2026 | Requisitos funcionais e de tempo real; arquitetura de execução; Contrato de Pacotes v1.0 + extensões v1.1; regras R1, R2 e R3; resultados de carga e robustez. |
 | 1.1 | outubro/2026 | Página web do 5b; análise de tempo real por tarefas (tempo de execução, jitter, utilização, limite de resposta); simulador da rede de medição; modo último suspiro; painel ao vivo; base real da BDGD de Uberlândia. |
+| 1.2 | novembro/2026 | Escalonador do 5b dividido em k threads, como na Prática 1; levantamento de speedup e comparação com o modelo de threads da prática (seção 3.10). |
 
 ## Sumário
 
@@ -37,7 +38,7 @@ Graduação em Engenharia de Computação · Faculdade de Engenharia Elétrica �
 - 2 – Requisitos
   - 2.1 Cenários de uso · 2.2 Requisitos e validação · 2.3 Versionamento · 2.4 Elementos de projeto · 2.5 Interfaces de comunicação e infraestrutura de TIC
 - 3 – Modelagem
-  - 3.1 Blocos de elementos principais · 3.2 Tabela de objetos (tipos de pacote) · 3.3 Fluxo geral de mensagens · 3.4 Modelagem detalhada dos recursos · 3.5 Algoritmos · 3.6 Planos de testes e resultados · 3.7 Análise de tempo real · 3.8 Rede de medição ruim e último suspiro · 3.9 Base real de Uberlândia (BDGD)
+  - 3.1 Blocos de elementos principais · 3.2 Tabela de objetos (tipos de pacote) · 3.3 Fluxo geral de mensagens · 3.4 Modelagem detalhada dos recursos · 3.5 Algoritmos · 3.6 Planos de testes e resultados · 3.7 Análise de tempo real · 3.8 Rede de medição ruim e último suspiro · 3.9 Base real de Uberlândia (BDGD) · 3.10 Divisão em threads e speedup (Prática 1)
 - 4 – Reprodutibilidade
 - Referências
 
@@ -171,6 +172,7 @@ flowchart LR
 | | RF-04 | Escala configurável (1 mil a 300 mil casas) e aceleração de tempo | Projeto | 1 | Teste de carga com 300 mil casas; demo com fator 10 |
 | | RF-12 | Simular a rede de medição (perda, atraso e jitter dos 103/1), ajustável em execução | Projeto | 2 | T-rede-simulada; experimento da seção 3.8 |
 | | RF-13 | Modo "último suspiro": a casa envia o 103/1 no instante em que muda de estado | Projeto | 2 | T-web; experimento da seção 3.8 |
+| | RF-15 | Dividir a telemetria em k threads, estático ou um por núcleo, cada uma com uma faixa de casas (Prática 1) | Professor | 2 | T-gerador; seção 3.10 |
 | | RF-14 | Painel ao vivo das métricas de tempo real do CEP na página | Projeto | 2 | Seção 2.4.3 (Figura 2.4.3.2) |
 | 2 – Funcional (5a) | RF-05 | **R1:** muitos `103/1` do mesmo código na mesma área → **um** `103/2` ao Módulo 3 com o ID de todas as casas afetadas | Professor | 1 | T-motor (limiar, uma vez só), integração pela rede |
 | | RF-06 | O limiar de "muitos" é configurável (absoluto ou proporcional) e justificado | Professor | 1 | T-motor nos dois modos; seção 3.5.2 |
@@ -304,7 +306,7 @@ flowchart TB
     direction TB
     T_CLI["thread principal<br/>CLI (cmd)"] -. criar/apagar .-> ST[("codigo_casa[]<br/>eventos ativos")]
     T_CEN["thread cenário"] -. criar/apagar .-> ST
-    T_ESC["thread escalonador<br/>passo 10 ms"] -->|lê| ST
+    T_ESC["k threads escalonadoras<br/>uma faixa de casas cada<br/>passo 10 ms"] -->|lê| ST
     T_ESC -->|103/1 sem seq| Q5b[["FilaSaida<br/>(deque limitada)"]]
     Q5b --> T_TX5b["thread cliente TCP<br/>carimba seq · heartbeat 1 s<br/>reconecta 500 ms"]
   end
@@ -331,6 +333,7 @@ Decisões de arquitetura, com a justificativa de tempo real de cada uma:
 | `seq` carimbado no envio (não na criação) | O heartbeat é gerado por outra thread. Carimbar na hora do envio garante `seq` estritamente crescente no fio, então uma lacuna de `seq` significa de fato pacote perdido. |
 | Reenvio com o mesmo `seq` após falha | Um pacote devolvido ao buffer não "pula" números. No receptor, vira no máximo uma duplicata (contada como fora de ordem), nunca uma perda falsa. |
 | `select` + `MSG_PEEK` no cliente | O cliente detecta FIN/RST do servidor antes de mandar alarmes para uma conexão morta. |
+| Escalonador do 5b em k threads (`gerador.threads`) | Divisão do trabalho em faixas, como na Prática 1. O padrão é k = 1, pelos resultados da seção 3.10. |
 | Lote de até 512 linhas por `sendall` | Menos chamadas de sistema com o mesmo `TCP_NODELAY`. É o que permite 50 mil pkt/s num único núcleo. |
 
 ## 3.2 – Tabela geral de objetos (tipos de pacote)
@@ -587,7 +590,7 @@ a cada tick, para cada código c que mudou:
 |---|---|
 | `test_contrato.py` (T-contrato) | exemplos do contrato válidos; JSON inválido, cabeçalho incompleto, tipos errados, objeto aninhado → erro; tipo e campo desconhecidos aceitos; NDJSON em uma linha; `seq` crescente; lacunas, atrasos e reinício de `seq`; tabela de códigos; precedência da configuração |
 | `test_rede.py` (T-rede) | TCP em ordem com heartbeat intercalado e `seq` crescente; cliente antes do servidor (buffer + reconexão); servidor cai e volta sem perder pacote; JSON inválido não derruba e timeout de 3 s fecha; linha gigante descartada; fragmentação UDP ≤ 1.400 B; UDP loopback |
-| `test_gerador.py` (T-gerador) | base sintética e hierarquia; CSV ida e volta; sobreposição de eventos; % e casas isoladas; envio uniforme (baldes de 100 ms); modo v1.0; cenário roteirizado com passo inválido |
+| `test_gerador.py` (T-gerador) | divisão em faixas; 2, 4 e 8 threads sem repetir nem falhar casas; mutex nos contadores; base sintética e hierarquia; CSV ida e volta; sobreposição de eventos; % e casas isoladas; envio uniforme (baldes de 100 ms); modo v1.0; cenário roteirizado com passo inválido |
 | `test_cep_motor.py` (T-motor) | R1 proporcional (dispara no limiar e uma vez só); R1 absoluto; piso; casas isoladas e códigos misturados não disparam; centroide e raio; alarme que cresce agregado; v1.0 sem reenvio; R2 por código 0 e por expiração; fim desligado; janela deslizante; troca de código; área por transformador; 103/2 válidos |
 | `test_cep_topologia.py` (T-topologia) | escalada transformador → alimentador → subestação com `alarmesFilhos`; R2 do R3; confirmação evita trafos intermediários; trafo sozinho confirmado após 1 período |
 | `test_web.py` (T-web) | página e rotas da API; clique escolhe a quadra mais próxima; condições da rede e último suspiro pela página; painel sem 5a não quebra; criar (trafo, círculo, isoladas), listar, casas afetadas (amostradas), restabelecer; entradas inválidas recusadas (código 0 ou fora da tabela, área inexistente, pct, JSON inválido, corpo > 64 KiB, roteiro fora da pasta); **4 clientes martelando a API não atrasam a telemetria** |
@@ -598,7 +601,7 @@ a cada tick, para cada código c que mudou:
 | `test_mock3.py` | união de `casasAfetadas` pelo `idAlarme` e fim de alarme como o Módulo 3 deve fazer; mapa HTML não executa conteúdo vindo da rede (`idAlarme` malicioso é escapado) |
 | `test_robustez.py` | 5a morto com SIGKILL e religado; lixo na porta 5500; mock do 3 fora durante um evento → alarme entregue do buffer quando ele volta; gerador sobrevive; `idAlarme` não colide entre execuções |
 
-Resultado: **90 testes, todos passando** (`uv run pytest`, ~60 s).
+Resultado: **96 testes, todos passando** (`uv run pytest`, ~60 s).
 
 ### 3.6.2 – Teste de robustez (resumo)
 
@@ -778,6 +781,58 @@ Observações sobre o esquema real, que diferem do Manual da BDGD e foram tratad
 
 Na base real as células têm em média 20 casas, menos que as 30 da base sintética. O piso `n_min = 5` continua impedindo que células muito pequenas alarmem por casas isoladas, e as regras não precisaram de nenhum ajuste.
 
+## 3.10 – Divisão em threads e speedup (Prática 1)
+
+A Prática 1 da disciplina varre uma faixa de IPs com `Thread` e `Mutex`, dividindo a faixa entre as threads e medindo o ganho. O 5b segue o mesmo modelo, em Python:
+
+*Tabela 3.10.1 – Prática 1 (C#) × Módulo 5 (Python).*
+
+| Prática 1 | Módulo 5 |
+|---|---|
+| faixa de IPs a varrer | posições das casas, na ordem embaralhada (`faixas(total, k)` em `gerador/motor.py`) |
+| `new Thread(...)`, `Name`, `Start()`, `IsBackground` | `threading.Thread(target=..., name="gerador.escalonador[i]", daemon=True)`, `start()` |
+| 2 threads fixas (seção 3.4 da prática) | `gerador.threads: k` |
+| uma thread por núcleo, `Environment.ProcessorCount` (seção 3.5) | `gerador.threads: auto`, `os.cpu_count()` |
+| a última thread leva o resto da divisão | igual, em `faixas()` |
+| vetor `resultadoBusca` compartilhado | vetor `codigo_casa` e contadores do motor |
+| `Mutex.WaitOne()` / `ReleaseMutex()` | `threading.Lock` (`with trava:`), nos contadores e na rede simulada |
+| `Timer` de 1 s atualizando a tela | página web consultando o estado a cada 1 s |
+| `Stopwatch` | `time.perf_counter()` e monitor de tarefas (seção 3.7) |
+| speedup (questão d) | `scripts/speedup.py` |
+
+Cada thread acorda a cada 10 ms e envia os `103/1` devidos da sua faixa. As threads são defasadas em `passo/k` para não acordarem juntas. Como cada faixa é um pedaço da ordem embaralhada, a telemetria continua uniforme, e os testes confirmam que cada casa envia uma vez por período também com 2, 4 e 8 threads. O `seq` continua correto: quem o carimba é a única thread de envio, depois da fila.
+
+**Levantamento de speedup.** O script varre todas as casas uma vez, o mais rápido possível, pelo código real de montar, carimbar e codificar o `103/1`, sem a rede. A medida é S(k) = T(1) / T(k), com a mediana de 5 repetições, numa máquina de 10 núcleos (4 de desempenho e 6 de eficiência), Python 3.12.
+
+*Tabela 3.10.2 – Speedup da varredura: 300 mil casas nas séries de CPU; 2 mil casas com leitura de 2 ms por casa na série de E/S.*
+
+| k | CPU, threads: T (s) | S | CPU, processos: T (s) | S | E/S, threads: T (s) | S |
+|---|---|---|---|---|---|---|
+| 1 | 1,21 | 1,00 | 1,26 | 1,00 | 5,05 | 1,00 |
+| 2 | 1,27 | 0,96 | 0,79 | 1,59 | 2,52 | 2,00 |
+| 4 | 2,00 | 0,61 | 0,56 | 2,24 | 1,26 | 4,00 |
+| 8 | 2,76 | 0,44 | 0,40 | 3,18 | 0,63 | 7,98 |
+| 10 | 2,54 | 0,48 | 0,37 | 3,40 | 0,51 | 9,95 |
+
+**Leitura dos resultados:**
+
+- **E/S com threads: speedup quase ideal.** Esta série reproduz a Prática 1. Lá, cada thread passa quase todo o tempo parada em `ping.Send`; aqui, numa leitura simulada de 2 ms. Durante a espera o GIL fica livre e o tempo cai na proporção do número de threads.
+- **CPU com threads: nenhum ganho, e sim perda.** Montar e codificar pacotes é trabalho de CPU, e o GIL deixa uma thread executar por vez. Com 4 threads, a varredura ficou **65% mais lenta** do que com 1, pelo custo de disputar o GIL e os mutex.
+- **CPU com processos: ganho real, limitado.** Cada processo tem o seu GIL e usa um núcleo de verdade: S = 3,40 com 10 processos. O ganho fica abaixo do ideal; a mistura de núcleos de desempenho e de eficiência é uma causa provável, mas não foi isolada neste experimento. Processos ficaram só na medição: no sistema real, exigiriam um único ponto para carimbar o `seq`, senão as lacunas deixariam de significar perda.
+
+**Efeito no 5b real.** O speedup mede a vazão máxima, mas o 5b em operação tem taxa fixa. Foi medida também a execução com carga nominal (`scripts/experimentos.py threads`: 300 mil casas, ≈ 5.000 pkt/s, cenário de carga, uma rodada de 240 s por configuração).
+
+*Tabela 3.10.3 – 5b em carga nominal com 1 e 4 threads.*
+
+| Threads | Ativações | C p99 (ms) | R p99 / máx (ms) | Perdas de prazo | Atraso máx. (ms) | U 5b | Lacunas de seq | R1 / R2 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 24.002 | 0,83 | 5,53 / 11,46 | 2 | 14,8 | 5,1% | 0 | 42 / 41 |
+| 4 | 95.993 | 0,22 | 5,05 / 44,44 | 10 | 48,0 | 5,4% | 0 | 42 / 41 |
+
+O sistema funcionou igual nos dois casos: nenhuma lacuna de `seq`, os mesmos alarmes, e perdas de prazo dentro do limite de 0,1% do RT-11 (0,008% e 0,010%). Cada ativação ficou mais curta com 4 threads, mas há quatro vezes mais ativações e a utilização não caiu. O pior caso foi maior com 4 threads (44 ms contra 11 ms), embora uma única rodada não baste para afirmar que isso se repete.
+
+**Decisão.** O padrão continua `gerador.threads: 1`, porque em Python a divisão não traz ganho para esta carga, que é quase toda de CPU e já usa só ~5% de um núcleo. A divisão fica disponível por configuração (`--set gerador.threads=4` ou `auto`). Em uma linguagem sem GIL, como o C# da prática, o mesmo desenho poderia usar os núcleos de verdade; isso não foi medido neste trabalho.
+
 # 4 – Reprodutibilidade
 
 Tudo o que está neste documento pode ser reproduzido a partir do repositório:
@@ -792,6 +847,7 @@ Tudo o que está neste documento pode ser reproduzido a partir do repositório:
 | Em contêineres | `docker compose up --build` |
 | Análise de tempo real (seção 3.7) | `uv run python scripts/experimentos.py tempo_real` |
 | Rede ruim e último suspiro (seção 3.8) | `uv run python scripts/experimentos.py deteccao` |
+| Speedup e divisão em threads (seção 3.10) | `uv run python scripts/speedup.py` e `uv run python scripts/experimentos.py threads` |
 | Este PDF | `scripts/gerar_pdf.sh` |
 
 As figuras deste documento estão em Mermaid e são renderizadas pelo GitHub e pelo VS Code. O PDF é gerado com `scripts/gerar_pdf.sh` (pandoc + Chrome headless, que renderiza os diagramas e as fórmulas).

@@ -3,6 +3,7 @@
 
     uv run python scripts/experimentos.py tempo_real   # 300 mil casas, carga nominal, GIL 5 ms x 1 ms (~9 min)
     uv run python scripts/experimentos.py deteccao     # perda/atraso/último suspiro (~8 min)
+    uv run python scripts/experimentos.py threads      # 5b com 1 x 4 threads em carga nominal (~9 min)
     uv run python scripts/experimentos.py tudo
 
 Cada execução sobe mock do 3, 5a e 5b como processos separados (pela rede, em localhost) e
@@ -222,15 +223,39 @@ def experimento_deteccao() -> None:
     print(md)
 
 
+def experimento_threads() -> None:
+    """O 5b real, em carga nominal: dividir em k threads muda o comportamento de tempo real?"""
+    base = ["gerador.sintetico.num_casas=300000", "tempo.fator_aceleracao=1"]
+    rodadas = {k: executar(f"threads_{k}", base + [f"gerador.threads={k}"], "config/cenarios/carga.yaml", 31600 + 10 * k)
+               for k in (1, 4)}
+    linhas = ["| Threads | Ativações | C p99 (ms) | R p99 / máx (ms) | Perdas de prazo | Atraso máx. (ms) | U 5b | Lacunas de seq | R1 / R2 |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for k, rod in rodadas.items():
+        g = rod["gerador"]
+        t = next(x for x in g["tempo_real"]["tarefas"] if x["nome"] == "escalonador_5b")
+        # o alarme que cresce reenvia o mesmo idAlarme: conta alarmes distintos, não mensagens
+        regras = {a["idAlarme"]: a.get("regra") for a in rod["alarmes"]}.values()
+        linhas.append(f"| {k} | {n(t['ativacoes'])} | {n(t['C_ms'].get('p99'), 2)} "
+                      f"| {n(t['R_ms'].get('p99'), 2)} / {n(t['R_ms'].get('max'), 2)} | {n(t['perdas_prazo'])} "
+                      f"| {n(float(g['atraso_max_ms']), 1)} | {n(g['tempo_real']['U_medida_total'] * 100, 1)}% "
+                      f"| {n(rod['cep']['perdidos_seq'])} "
+                      f"| {sum(r == 'R1_CONCENTRACAO' for r in regras)} / {sum(r == 'R2_RESTABELECIMENTO' for r in regras)} |")
+    md = "\n".join(linhas) + "\n"
+    (SAIDA / "threads.md").write_text(md, encoding="utf-8")
+    print(md)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("qual", choices=["tempo_real", "deteccao", "tudo"])
+    ap.add_argument("qual", choices=["tempo_real", "deteccao", "threads", "tudo"])
     a = ap.parse_args()
     SAIDA.mkdir(parents=True, exist_ok=True)
     if a.qual in ("deteccao", "tudo"):
         experimento_deteccao()
     if a.qual in ("tempo_real", "tudo"):
         experimento_tempo_real()
+    if a.qual in ("threads", "tudo"):
+        experimento_threads()
     return 0
 
 

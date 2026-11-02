@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 from collections import Counter
@@ -9,7 +10,7 @@ from str5 import config
 from str5.contrato import pacotes as pk
 from str5.contrato.codigos import TabelaCodigos
 from str5.gerador import cenario as cen
-from str5.gerador.motor import MotorGerador
+from str5.gerador.motor import MotorGerador, faixas, num_threads
 
 
 class SaidaFalsa:
@@ -101,6 +102,50 @@ def test_escalonador_espalha_uniforme_e_um_por_casa():
     assert all(70 <= baldes[k] <= 130 for k in range(9)), baldes  # ~100 por 100 ms, sem rajada
     p = saida.pacotes[0]
     assert p["tipo"] == "103/1" and p["codigoEvento"] == 0 and "idTransformador" in p and p["seq"] is None
+
+
+def test_faixas_cobrem_tudo_e_a_ultima_leva_o_resto():
+    d = faixas(10, 3)
+    assert [list(f) for f in d] == [[0, 1, 2], [3, 4, 5], [6, 7, 8, 9]]
+    assert sum(len(f) for f in faixas(300_007, 8)) == 300_007
+    assert len(faixas(3, 8)) == 3   # mais threads que casas: nenhuma fica sem trabalho
+
+
+def test_num_threads_estatico_e_dinamico():
+    assert num_threads(4) == 4
+    assert num_threads("auto") == os.cpu_count()
+    with pytest.raises(ValueError):
+        num_threads(0)
+
+
+@pytest.mark.parametrize("k", [2, 4, 8])
+def test_n_threads_mandam_cada_casa_uma_vez_sem_rajada(k):
+    # mesma garantia de 1 thread: todas as casas 1 vez por período, espalhadas no tempo
+    _, c, saida, m = montar("tempo.fator_aceleracao=60", f"gerador.threads={k}")
+    m.iniciar()
+    time.sleep(1.05)
+    m.parar()
+    assert m.resumo()["threads"] == k
+    ids = Counter(p["idCasa"] for p in saida.pacotes[:1000])
+    assert len(ids) >= 990  # as faixas não andam em sincronia perfeita: tolera bordas do período
+    t0 = saida.instantes[0]
+    baldes = Counter(int((t - t0) / 0.1) for t in saida.instantes[:1000])
+    assert all(60 <= baldes[b] <= 140 for b in range(9)), baldes
+
+
+def test_contadores_nao_perdem_soma_com_threads_concorrentes():
+    # sem o mutex, o read-modify-write de enviados_por_codigo perderia incrementos
+    _, c, saida, m = montar()
+    def varrer():
+        for _ in range(20):
+            for i in range(len(c)):
+                m._enviar_casa(i)
+    ts = [threading.Thread(target=varrer) for _ in range(8)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert m.enviados_por_codigo[0] == 8 * 20 * len(c) == len(saida.pacotes)
 
 
 def test_modo_v10_so_envia_eventos_e_sem_topologia():

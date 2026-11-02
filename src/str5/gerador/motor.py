@@ -4,11 +4,16 @@ Escalonador: cada casa envia 1 telemetria por período (60 s / fator_aceleracao)
 embaralhadas (semente) e distribuídas uniformemente ao longo do período: a casa na posição j
 envia no instante j * período / N. Assim 300k casas geram ~5.000 pacotes/s constantes, sem rajada
 no segundo zero, e casas vizinhas não enviam juntas (como medidores reais).
+
+Com gerador.threads = k, as posições são divididas em k faixas e cada thread cuida da sua, como os
+IPs na Prática 1: número de threads estático (k) ou dinâmico ("auto", um por núcleo) e a última faixa
+leva o resto. As threads compartilham o vetor codigo_casa e os contadores, protegidos por mutex.
 """
 from __future__ import annotations
 
 import itertools
 import logging
+import os
 import random
 import threading
 import time
@@ -32,6 +37,21 @@ class EventoGerador:
     criado_ms: int = field(default_factory=pk.agora_ms)
 
 
+def faixas(total: int, k: int) -> list[range]:
+    """Divide as posições [0, total) em k faixas iguais; a última leva o resto (Prática 1, seção 3.5)."""
+    k = max(1, min(k, total))
+    por_thread = total // k
+    return [range(i * por_thread, total if i == k - 1 else (i + 1) * por_thread) for i in range(k)]
+
+
+def num_threads(valor) -> int:
+    """gerador.threads: inteiro >= 1 (estático) ou "auto" (dinâmico: um por núcleo)."""
+    k = (os.cpu_count() or 1) if valor == "auto" else int(valor)
+    if k < 1:
+        raise ValueError(f"gerador.threads precisa ser >= 1 ou auto, veio {valor!r}")
+    return k
+
+
 class MotorGerador:
     def __init__(self, cfg, cidade: Cidade, saida, carimbador: pk.Carimbador, codigos: TabelaCodigos):
         self.cfg = cfg
@@ -53,12 +73,15 @@ class MotorGerador:
         self._contador_eventos = itertools.count(1)
         self._contador_idevento = itertools.count(1)
         self._trava = threading.Lock()
+        self._trava_contagem = threading.Lock()  # contadores atualizados por todas as threads
         self.ordem = list(range(len(cidade)))
         random.Random(cfg.caminho("gerador.sintetico.semente")).shuffle(self.ordem)
         self.enviados_por_codigo: dict[int, int] = {}
         self.atraso_max_s = 0.0
         self._parar = threading.Event()
-        self._thread: threading.Thread | None = None
+        self.threads = num_threads(cfg.caminho("gerador.threads", 1))
+        self._threads: list[threading.Thread] = []
+        self._t0 = 0.0
 
     # ------------------------------------------------------------ eventos
     def selecionar(self, nivel: str, alvo: str) -> list[int]:
@@ -145,39 +168,47 @@ class MotorGerador:
             if c.idAlimentador:
                 campos["idAlimentador"] = c.idAlimentador
         self.saida.enviar(self.carimbador.novo(pk.EVENTO_GEO, **campos))
-        self.enviados_por_codigo[codigo] = self.enviados_por_codigo.get(codigo, 0) + 1
+        with self._trava_contagem:
+            self.enviados_por_codigo[codigo] = self.enviados_por_codigo.get(codigo, 0) + 1
 
     def iniciar(self) -> "MotorGerador":
-        self._thread = threading.Thread(target=self._escalonar, name="gerador.escalonador", daemon=True)
-        self._thread.start()
+        divisao = faixas(len(self.ordem), self.threads)
+        evento(self.log, "escalonador_iniciado", casas=len(self.ordem), periodo_s=round(self.periodo_s, 3),
+               taxa_media_pps=round(len(self.ordem) / self.periodo_s, 1), envia_normal=self.envia_normal,
+               threads=len(divisao))
+        self._t0 = time.monotonic()
+        for i, faixa in enumerate(divisao):
+            t = threading.Thread(target=self._escalonar, args=(i, len(divisao), faixa),
+                                 name=f"gerador.escalonador[{i}]", daemon=True)
+            t.start()
+            self._threads.append(t)
         return self
 
     def parar(self) -> None:
         self._parar.set()
-        if self._thread:
-            self._thread.join(timeout=2)
+        for t in self._threads:
+            t.join(timeout=2)
 
-    def _escalonar(self) -> None:
-        n = len(self.ordem)
-        evento(self.log, "escalonador_iniciado", casas=n, periodo_s=round(self.periodo_s, 3),
-               taxa_media_pps=round(n / self.periodo_s, 1), envia_normal=self.envia_normal)
-        t0 = time.monotonic()
-        feitos = 0
-        proximo = t0
+    def _escalonar(self, indice: int, total_threads: int, faixa: range) -> None:
+        n = len(faixa)
+        t0 = self._t0
+        proximo = t0 + indice * self.passo_s / total_threads  # defasadas: não acordam todas juntas
         monitorar = bool(self.cfg.caminho("tempo_real.monitorar", False))
         tarefa = registro().tarefa(Definicao(
             "escalonador_5b", "periodica", self.passo_s * 1000, self.passo_s * 1000,
             "acorda a cada passo e envia os 103/1 devidos (telemetria espalhada no período)"))
+        feitos = 0
+        self._parar.wait(max(0.0, proximo - time.monotonic()))
         while not self._parar.is_set():
             liberacao = proximo                 # instante em que esta ativação deveria começar
             agora = time.monotonic()
             devidos = int((agora - t0) / self.periodo_s * n)  # quantos envios já deveriam ter acontecido
             atraso = (devidos - feitos) / n * self.periodo_s
-            if atraso > self.atraso_max_s:
-                self.atraso_max_s = atraso
             for j in range(feitos, devidos):
-                self._enviar_casa(self.ordem[j % n])
+                self._enviar_casa(self.ordem[faixa.start + j % n])
             feitos = devidos
+            with self._trava_contagem:
+                self.atraso_max_s = max(self.atraso_max_s, atraso)
             if monitorar:
                 tarefa.registrar(liberacao, agora, time.monotonic())
             proximo += self.passo_s
@@ -189,5 +220,5 @@ class MotorGerador:
 
     def resumo(self) -> dict:
         return {"eventos_ativos": len(self.eventos), "casas_afetadas": self.casas_afetadas(),
-                "enviados_por_codigo": dict(self.enviados_por_codigo),
+                "enviados_por_codigo": dict(self.enviados_por_codigo), "threads": len(self._threads),
                 "atraso_max_ms": round(self.atraso_max_s * 1000, 1)}

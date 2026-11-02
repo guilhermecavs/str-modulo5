@@ -63,6 +63,7 @@ gerador:                         # módulo 5b
     quadras_por_alimentador: 40
     alimentadores_por_subestacao: 6
   passo_ms: 10                   # granularidade do escalonador (envios espalhados ao longo do minuto)
+  threads: 1                     # threads do escalonador, cada uma com uma faixa de casas (Prática 1): N ou auto (1 por núcleo)
   envio_imediato_na_mudanca: false  # "último suspiro" (last gasp): casa manda o 103/1 assim que muda de estado
                                     # (além do periódico). Também pode ser ligado na página web / CLI `suspiro on`.
   rede_simulada:                 # rede de medição casa -> concentrador (AMI), ver str5/rede/simulacao.py
