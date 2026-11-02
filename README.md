@@ -184,7 +184,7 @@ uv run python scripts/experimentos.py threads      # 5b com 1 x 4 threads em car
 uv run python scripts/speedup.py                   # speedup: threads x processos x E/S (~2 min)
 ```
 
-As tabelas prontas ficam em `resultados/experimentos/*.md` e entram nas seções 3.7, 3.8 e 3.10 do relatório. O PDF é gerado com `scripts/gerar_pdf.sh`.
+As tabelas prontas ficam em `resultados/experimentos/*.md` e entram nas seções 3.7, 3.8 e 3.10 do relatório. O PDF é gerado com `scripts/gerar_pdf.sh`, e o Word com `uv run --with pillow --with lxml python scripts/gerar_docx.py` (precisa de Chrome e LibreOffice).
 
 ## 6. Estrutura do repositório
 
