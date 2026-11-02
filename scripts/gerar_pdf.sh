@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Gera docs/relatorio_tecnico.pdf a partir de docs/relatorio_tecnico.md.
 # Precisa de: pandoc e Google Chrome (ou Chromium). Diagramas Mermaid e fórmulas (KaTeX)
-# são renderizados pelo próprio Chrome antes de imprimir.
+# são renderizados pelo próprio Chrome antes de imprimir. Capa, sumário e cabeçalho vêm de
+# scripts/montar_pdf.py, que usa pypdf e reportlab (o uv baixa os dois só para esta execução).
 # Uso: scripts/gerar_pdf.sh [arquivo.md]   (o .md precisa estar em docs/, ao lado de estilo_pdf.css)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,11 +17,9 @@ command -v "$CHROME" >/dev/null 2>&1 || CHROME="$(command -v google-chrome || co
 pandoc "$MD" -f markdown-yaml_metadata_block -t html5 --standalone \
   --metadata title="TR-05 · Módulo 5 · CEP de causas raízes" \
   --katex=https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/ \
-  --css estilo_pdf.css \
+  --css estilo_pdf.css --syntax-highlighting=none \
   --include-after-body docs/mermaid_pdf.html \
   -o "$HTML"
 
-"$CHROME" --headless=new --disable-gpu --no-pdf-header-footer \
-  --virtual-time-budget=20000 --run-all-compositor-stages-before-draw \
-  --print-to-pdf="$PDF" "file://$PWD/$HTML" 2>/dev/null
+CHROME="$CHROME" uv run --with pypdf --with reportlab python scripts/montar_pdf.py "$HTML" "$PDF"
 echo "PDF gerado: $PDF"

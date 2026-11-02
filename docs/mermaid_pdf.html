@@ -9,6 +9,7 @@
     pre.replaceWith(d);
   });
   mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "strict",
+                       themeVariables: { xyChart: { plotColorPalette: "#333333", backgroundColor: "#ffffff" } },
                        fontFamily: "Helvetica, Arial, sans-serif",
                        // tamanho natural (não esticar diagramas pequenos); o CSS limita os grandes à largura da página
                        flowchart: { htmlLabels: true, useMaxWidth: false }, state: { useMaxWidth: false },

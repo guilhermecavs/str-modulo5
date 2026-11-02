@@ -30,20 +30,6 @@ Graduação em Engenharia de Computação · Faculdade de Engenharia Elétrica �
 | 1.1 | outubro/2026 | Página web do 5b; análise de tempo real por tarefas (tempo de execução, jitter, utilização, limite de resposta); simulador da rede de medição; modo último suspiro; painel ao vivo; base real da BDGD de Uberlândia. |
 | 1.2 | novembro/2026 | Escalonador do 5b dividido em k threads, como na Prática 1; levantamento de speedup e comparação com o modelo de threads da prática (seção 3.10). |
 
-## Sumário
-
-- Resumo geral
-- 1 – Introdução: visão geral da solução
-  - 1.1 Propósito e escopo · 1.2 Produto: perspectivas e funções · 1.3 Restrições do produto e considerações
-- 2 – Requisitos
-  - 2.1 Cenários de uso · 2.2 Requisitos e validação · 2.3 Versionamento · 2.4 Elementos de projeto · 2.5 Interfaces de comunicação e infraestrutura de TIC
-- 3 – Modelagem
-  - 3.1 Blocos de elementos principais · 3.2 Tabela de objetos (tipos de pacote) · 3.3 Fluxo geral de mensagens · 3.4 Modelagem detalhada dos recursos · 3.5 Algoritmos · 3.6 Planos de testes e resultados · 3.7 Análise de tempo real · 3.8 Rede de medição ruim e último suspiro · 3.9 Base real de Uberlândia (BDGD) · 3.10 Divisão em threads e speedup (Prática 1)
-- 4 – Reprodutibilidade
-- Referências
-
----
-
 # RESUMO GERAL
 
 Este reporte técnico aborda o **Módulo 5** do sistema supervisório "mockup" da disciplina. Diferente dos demais módulos, que olham uma subestação, a planta do Módulo 5 é **a cidade de Uberlândia inteira**: cerca de 300 mil unidades consumidoras (UCs), cada uma enviando **uma telemetria por minuto**. Isso dá aproximadamente **5.000 pacotes por segundo**, todos os segundos.
